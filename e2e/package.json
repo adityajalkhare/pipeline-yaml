@@ -1,0 +1,12 @@
+{
+  "name": "pipeline-as-yaml-ng-e2e",
+  "private": true,
+  "scripts": {
+    "test": "npx playwright test",
+    "test:headed": "npx playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "typescript": "^6.0.3"
+  }
+}

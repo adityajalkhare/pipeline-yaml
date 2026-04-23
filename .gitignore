@@ -1,0 +1,17 @@
+target/
+work/
+*.iml
+*.ipr
+*.iws
+.idea/
+.classpath
+.project
+.settings/
+**/node_modules/
+**/test-results/
+**plan**
+.github
+**tmp**
+**package-lock.json
+**yarn.lock
+.vscode

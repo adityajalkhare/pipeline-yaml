@@ -1,0 +1,129 @@
+schemaVersion: 1
+pipeline:
+  agent:
+    dockerfile:
+      filename: Dockerfile.ci
+      dir: docker/
+      additionalBuildArgs: "--build-arg APP_VERSION=1.0"
+
+  environment:
+    REGISTRY: registry.example.com
+    APP_NAME: web-app
+    DOCKER_CREDS:
+      credentials: docker-registry-creds
+
+  parameters:
+    - string:
+        name: IMAGE_TAG
+        defaultValue: latest
+    - booleanParam:
+        name: PUSH_IMAGE
+        defaultValue: true
+    - text:
+        name: DEPLOY_CONFIG
+        defaultValue: "{}"
+        description: "JSON deploy configuration"
+    - password:
+        name: DEPLOY_TOKEN
+        defaultValue: ""
+
+  options:
+    - timeout:
+        time: 45
+        unit: MINUTES
+    - skipDefaultCheckout: true
+    - ansiColor: xterm
+
+  triggers:
+    - cron: "H 2 * * 1-5"
+
+  stages:
+    - stage: Checkout
+      steps:
+        - checkout: scm
+        - sh:
+            script: "git log -1 --pretty=%B"
+            returnStdout: true
+            as: COMMIT_MSG
+        - buildName: "build-${BUILD_NUMBER}-${IMAGE_TAG}"
+        - buildDescription: "${COMMIT_MSG}"
+
+    - stage: Build Image
+      steps:
+        - dir:
+            path: docker
+            steps:
+              - sh: "docker build -t ${REGISTRY}/${APP_NAME}:${IMAGE_TAG} -f Dockerfile ."
+        - sh:
+            script: "docker images ${REGISTRY}/${APP_NAME}:${IMAGE_TAG} --format '{{.Size}}'"
+            returnStdout: true
+            as: IMAGE_SIZE
+        - echo: "Image size: ${IMAGE_SIZE}"
+
+    - stage: Test Image
+      steps:
+        - timeout:
+            time: 10
+            unit: MINUTES
+            steps:
+              - sh: "docker run --rm ${REGISTRY}/${APP_NAME}:${IMAGE_TAG} npm test"
+
+    - stage: Security Scan
+      steps:
+        - warnError:
+            message: "Security scan reported issues"
+            steps:
+              - sh: "trivy image ${REGISTRY}/${APP_NAME}:${IMAGE_TAG} --format json -o scan.json"
+              - readJSON:
+                  file: scan.json
+                  as: SCAN_RESULTS
+              - archiveArtifacts:
+                  artifacts: "scan.json"
+
+    - stage: Push Image
+      when:
+        allOf:
+          - branch: main
+          - expression: "params.PUSH_IMAGE"
+      steps:
+        - withDockerRegistry:
+            url: "https://${REGISTRY}"
+            credentialsId: docker-registry-creds
+            steps:
+              - sh: "docker push ${REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+              - sh: "docker tag ${REGISTRY}/${APP_NAME}:${IMAGE_TAG} ${REGISTRY}/${APP_NAME}:latest"
+              - sh: "docker push ${REGISTRY}/${APP_NAME}:latest"
+
+    - stage: Deploy
+      when:
+        branch: main
+        beforeAgent: true
+      input:
+        message: "Deploy to production?"
+        ok: "Yes, deploy"
+        submitter: "admin,devops"
+        parameters:
+          - choice:
+              name: DATACENTER
+              choices: [us-east, eu-west, ap-south]
+      steps:
+        - echo: "Deploying to ${DATACENTER}"
+        - withCredentials:
+            bindings:
+              - string:
+                  variable: TOKEN
+                  credentialsId: deploy-token
+            steps:
+              - sh: "./deploy.sh --dc ${DATACENTER} --token ${TOKEN} --image ${REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+
+  post:
+    always:
+      - sh: "docker system prune -f || true"
+    success:
+      - echo: "Docker image published successfully"
+    failure:
+      - slackSend:
+          channel: "#docker-builds"
+          message: "Docker build failed: ${JOB_NAME} #${BUILD_NUMBER}"
+    cleanup:
+      - cleanWs: {}

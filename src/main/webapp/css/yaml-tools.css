@@ -1,0 +1,125 @@
+/* Tab bar */
+.yaml-tools-tabs {
+  display: flex;
+  gap: var(--table-padding, 0.55rem);
+  margin-bottom: var(--section-padding, 1.625rem);
+  border-bottom: 2px solid var(--input-border, #ccc);
+  padding-bottom: var(--table-padding, 0.55rem);
+}
+
+.yaml-tools-tab {
+  font-weight: var(--font-bold-weight, 600);
+}
+
+.yaml-preview-container {
+  display: flex;
+  gap: var(--section-padding, 1.625rem);
+  margin-top: var(--section-padding, 1.625rem);
+}
+
+.yaml-preview-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.yaml-output-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+
+.yaml-output-header label {
+  margin-bottom: 0;
+}
+
+.yaml-copy-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.yaml-copy-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.yaml-copy-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.yaml-copied-icon {
+  display: none;
+}
+
+.yaml-copy-btn.yaml-copy-btn--copied .yaml-copy-icon {
+  display: none;
+}
+
+.yaml-copy-btn.yaml-copy-btn--copied .yaml-copied-icon {
+  display: flex;
+}
+
+.yaml-preview-input {
+  width: 100%;
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-size-monospace, 1em);
+  line-height: var(--line-height-base, 1.5);
+  padding: var(--table-padding, 0.55rem);
+  resize: vertical;
+  tab-size: 2;
+}
+
+.yaml-preview-output {
+  min-height: 380px;
+  overflow: auto;
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-size-monospace, 1em);
+  line-height: var(--line-height-base, 1.5);
+  padding: var(--table-padding, 0.55rem);
+  background: var(--pre-background, #f8f8f8);
+  border: var(--card-border-width, 1px) solid var(--input-border, #ccc);
+  border-radius: var(--form-input-border-radius, 0.625rem);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  margin: 0;
+}
+
+.yaml-preview-buttons {
+  margin-top: var(--section-padding, 1.625rem);
+  margin-bottom: var(--section-padding, 1.625rem);
+  display: flex;
+  gap: var(--table-padding, 0.55rem);
+}
+
+/* Output state classes */
+.yaml-preview-error {
+  color: var(--red, #d32f2f);
+}
+
+.yaml-preview-success {
+  color: var(--green, #1a7f37);
+}
+
+/* Validation issues table inside the output area */
+.yaml-preview-issues {
+  font-size: var(--font-size-sm, 0.875rem);
+}
+
+.yaml-preview-issues tr.yaml-issue-error td:first-child,
+.yaml-preview-issues tr.yaml-issue-warning td:first-child,
+.yaml-preview-issues tr.yaml-issue-info td:first-child {
+  font-weight: var(--font-bold-weight, 600);
+}
+
+.yaml-preview-issues tr.yaml-issue-error td:first-child { color: var(--red, #d32f2f); }
+.yaml-preview-issues tr.yaml-issue-warning td:first-child { color: var(--orange, #f57c00); }
+.yaml-preview-issues tr.yaml-issue-info td:first-child { color: var(--blue, #1976d2); }

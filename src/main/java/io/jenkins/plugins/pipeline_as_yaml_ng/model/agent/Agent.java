@@ -1,0 +1,81 @@
+package io.jenkins.plugins.pipeline_as_yaml_ng.model.agent;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+
+/**
+ * Represents the {@code agent:} directive.
+ *
+ * The agent field can be:
+ * <ul>
+ *   <li>The string {@code "any"}</li>
+ *   <li>The string {@code "none"}</li>
+ *   <li>The string {@code "label-name"} (shorthand for label agent)</li>
+ *   <li>An object with one of: {@code label}, {@code node}, {@code docker},
+ *       {@code dockerfile}, {@code kubernetes}</li>
+ * </ul>
+ *
+ * The custom deserializer normalises all these forms into this class.
+ */
+@JsonDeserialize(using = AgentDeserializer.class)
+public class Agent {
+
+    public enum Type {
+        ANY, NONE, LABEL, NODE, DOCKER, DOCKERFILE, KUBERNETES
+    }
+
+    private Type type;
+    private String label;
+    private KubernetesAgent kubernetes;
+    private DockerAgent docker;
+    private DockerfileAgent dockerfile;
+    private NodeAgent node;
+
+    public Type getType() {
+        return type;
+    }
+
+    public void setType(Type type) {
+        this.type = type;
+    }
+
+    public String getLabel() {
+        return label;
+    }
+
+    public void setLabel(String label) {
+        this.label = label;
+    }
+
+    public KubernetesAgent getKubernetes() {
+        return kubernetes;
+    }
+
+    public void setKubernetes(KubernetesAgent kubernetes) {
+        this.kubernetes = kubernetes;
+    }
+
+    public DockerAgent getDocker() {
+        return docker;
+    }
+
+    public void setDocker(DockerAgent docker) {
+        this.docker = docker;
+    }
+
+    public DockerfileAgent getDockerfile() {
+        return dockerfile;
+    }
+
+    public void setDockerfile(DockerfileAgent dockerfile) {
+        this.dockerfile = dockerfile;
+    }
+
+    public NodeAgent getNode() {
+        return node;
+    }
+
+    public void setNode(NodeAgent node) {
+        this.node = node;
+    }
+}

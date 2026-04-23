@@ -1,0 +1,20 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core">
+  <j:set var="build" value="${it.run}" />
+  <j:set var="verb" value="${it.rebuilt ? 'Rebuilt' : 'Replayed'}" />
+  <j:set var="isRebuilt" value="${it.rebuilt}" />
+  <j:choose>
+    <j:when test="${build != null}">
+      ${verb} <a class="model-link" href="${rootURL}/${build.parent.url}${it.originalNumber}/">#${it.originalNumber}</a>
+      <j:if test="${!isRebuilt}">
+        <j:set var="replayAction" value="${build.getAction(it.class.classLoader.loadClass('io.jenkins.plugins.pipeline_as_yaml_ng.definition.YamlReplayAction'))}" />
+        <j:if test="${replayAction != null and replayAction.hasDiff()}">
+          (<a href="${rootURL}/${build.url}yaml-replay/diff">diff</a>)
+        </j:if>
+      </j:if>
+    </j:when>
+    <j:otherwise>
+      ${verb} #${it.originalNumber}
+    </j:otherwise>
+  </j:choose>
+</j:jelly>

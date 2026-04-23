@@ -1,0 +1,14 @@
+.yaml-syntax-code {
+  background: var(--pre-background, #f5f5f5);
+  padding: 12px;
+  border-radius: var(--form-input-border-radius, 6px);
+  overflow-x: auto;
+  font-family: var(--font-family-mono, monospace);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.yaml-syntax-table td,
+.yaml-syntax-table th {
+  padding: 6px 12px;
+}

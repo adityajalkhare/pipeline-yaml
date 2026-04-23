@@ -1,0 +1,62 @@
+schemaVersion: 1
+pipeline:
+  agent:
+    label: my-agent
+  environment:
+    APP_NAME: my-app
+    BUILD_ENV: production
+  parameters:
+    - string:
+        name: VERSION
+        defaultValue: latest
+        description: "Version to build"
+    - booleanParam:
+        name: DRY_RUN
+        defaultValue: "false"
+    - choice:
+        name: DEPLOY_ENV
+        choices: [dev, staging, prod]
+        description: "Target environment"
+  stages:
+    - stage: Build
+      steps:
+        - checkout: scm
+        - sh: "mvn clean package -DskipTests"
+        - stash:
+            name: build-artifacts
+            includes: "target/**"
+    - stage: Test
+      steps:
+        - unstash: build-artifacts
+        - sh:
+            script: "mvn test"
+        - junit:
+            testResults: "**/surefire-reports/*.xml"
+            allowEmptyResults: true
+        - archiveArtifacts:
+            artifacts: "target/*.jar"
+            fingerprint: true
+    - stage: Deploy
+      when:
+        branch: main
+      steps:
+        - withCredentials:
+            bindings:
+              - string:
+                  variable: DEPLOY_TOKEN
+                  credentialsId: deploy-token-creds
+            steps:
+              - sh: "./deploy.sh"
+        - script: |
+            echo "Post-deploy cleanup"
+            def result = currentBuild.result
+            echo "Build result: ${result}"
+  post:
+    always:
+      - echo: "Pipeline finished"
+    success:
+      - archiveArtifacts:
+          artifacts: "target/*.jar"
+          allowEmptyArchive: true
+    failure:
+      - echo: "Build failed!"

@@ -1,0 +1,114 @@
+package io.jenkins.plugins.pipeline_as_yaml_ng.model;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.agent.Agent;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.parameter.ParameterDefinition;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.post.Post;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.when.WhenCondition;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Top-level model for a declarative pipeline YAML file.
+ *
+ * <pre>
+ * schemaVersion: 1
+ * # Step 13 - properties([...]) preamble before pipeline {}
+ * properties:
+ *   - buildDiscarder:
+ *       logRotator: { numToKeepStr: '10' }
+ *   - disableConcurrentBuilds: {}
+ *   - script: "parametersProvider.branches('master')"
+ * # Step 16 - pipeline-scoped variable definitions
+ * vars:
+ *   MY_VAR: hello
+ *   ITEMS: [a, b, c]
+ * # Step 16 - reusable step sequences with inputs
+ * commands:
+ *   - name: deployApp
+ *     inputs:
+ *       - name: env
+ *         type: string
+ *     steps:
+ *       - sh: "deploy.sh ${env}"
+ * pipeline:
+ *   agent: ...
+ *   stages: [...]
+ * </pre>
+ */
+public class PipelineRoot {
+
+    @JsonProperty("schemaVersion")
+    private Integer schemaVersion;
+
+    @JsonProperty("pipeline")
+    private Pipeline pipeline;
+
+    /**
+     * Generates a {@code properties([...])} call before {@code pipeline {}}.
+     * Each entry is a map with one key (the property function name) whose value
+     * is either a nested map of named params or an empty map for no-arg calls.
+     * A special {@code script:} entry emits raw Groovy (for shared-lib calls).
+     */
+    @JsonProperty("properties")
+    private List<Map<String, Object>> propertiesPreamble;
+
+    /**
+     * Pipeline-scoped Groovy variable definitions emitted as {@code def} statements
+     * before the {@code pipeline {}} block.  Values can be strings, numbers, booleans,
+     * or lists/maps (emitted as Groovy literals).
+     */
+    @JsonProperty("vars")
+    private Map<String, Object> vars;
+
+    /**
+     * Named reusable step sequences.  Each command is emitted as a Groovy closure
+     * {@code def commandName = { inputs -> steps }} before the pipeline block.
+     */
+    @JsonProperty("commands")
+    private List<Map<String, Object>> commands;
+
+    public Integer getSchemaVersion() {
+        return schemaVersion;
+    }
+
+    public void setSchemaVersion(Integer schemaVersion) {
+        this.schemaVersion = schemaVersion;
+    }
+
+    public Pipeline getPipeline() {
+        return pipeline;
+    }
+
+    public void setPipeline(Pipeline pipeline) {
+        this.pipeline = pipeline;
+    }
+
+    public List<Map<String, Object>> getPropertiesPreamble() {
+        return propertiesPreamble;
+    }
+
+    public void setPropertiesPreamble(List<Map<String, Object>> propertiesPreamble) {
+        this.propertiesPreamble = propertiesPreamble;
+    }
+
+    public Map<String, Object> getVars() {
+        return vars;
+    }
+
+    public void setVars(Map<String, Object> vars) {
+        this.vars = vars;
+    }
+
+    public List<Map<String, Object>> getCommands() {
+        return commands;
+    }
+
+    public void setCommands(List<Map<String, Object>> commands) {
+        this.commands = commands;
+    }
+}
+

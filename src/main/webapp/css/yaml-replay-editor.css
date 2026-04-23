@@ -1,0 +1,24 @@
+/* Error-line highlighting for the Replay YAML CodeMirror editor. */
+
+.yaml-error-line {
+  background: color-mix(in srgb, var(--red, #e13f32) 12%, transparent) !important;
+}
+
+.yaml-error-line-gutter .CodeMirror-linenumber {
+  color: #fff !important;
+  background: var(--red, #e13f32) !important;
+  font-weight: bold;
+  border-radius: 2px;
+}
+
+.yaml-replay-editor {
+  min-height: 500px;
+}
+
+#yaml-validation-status {
+  margin-top: 4px;
+}
+
+.yaml-config-editor {
+  min-height: 300px;
+}

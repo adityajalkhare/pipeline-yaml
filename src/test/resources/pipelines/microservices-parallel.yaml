@@ -1,0 +1,117 @@
+schemaVersion: 1
+pipeline:
+  agent:
+    docker:
+      image: node:18
+      args: "-v /tmp/.npm:/root/.npm"
+
+  environment:
+    CI: "true"
+    REGISTRY: ghcr.io/myorg
+
+  parameters:
+    - choice:
+        name: SERVICE
+        choices: [all, api-gateway, user-service, order-service]
+        description: "Which service to build"
+
+  options:
+    - timeout:
+        time: 30
+        unit: MINUTES
+    - retry: 2
+    - timestamps: true
+
+  stages:
+    - stage: Checkout
+      steps:
+        - checkout: scm
+
+    - stage: Install Dependencies
+      steps:
+        - sh: "npm ci"
+        - stash:
+            name: node-modules
+            includes: "node_modules/**"
+
+    - stage: Lint and Test
+      parallel:
+        - stage: Lint
+          steps:
+            - unstash: node-modules
+            - sh: "npm run lint"
+
+        - stage: Unit Tests
+          steps:
+            - unstash: node-modules
+            - sh: "npm run test:unit -- --coverage"
+            - junit:
+                testResults: "reports/junit.xml"
+                allowEmptyResults: true
+
+        - stage: Type Check
+          steps:
+            - unstash: node-modules
+            - sh: "npm run typecheck"
+
+    - stage: Build Services
+      parallel:
+        - stage: Build API Gateway
+          when:
+            expression: "params.SERVICE == 'all' || params.SERVICE == 'api-gateway'"
+          steps:
+            - unstash: node-modules
+            - sh: "npm run build -- --filter=api-gateway"
+            - archiveArtifacts:
+                artifacts: "packages/api-gateway/dist/**"
+
+        - stage: Build User Service
+          when:
+            expression: "params.SERVICE == 'all' || params.SERVICE == 'user-service'"
+          steps:
+            - unstash: node-modules
+            - sh: "npm run build -- --filter=user-service"
+            - archiveArtifacts:
+                artifacts: "packages/user-service/dist/**"
+
+        - stage: Build Order Service
+          when:
+            expression: "params.SERVICE == 'all' || params.SERVICE == 'order-service'"
+          steps:
+            - unstash: node-modules
+            - sh: "npm run build -- --filter=order-service"
+            - archiveArtifacts:
+                artifacts: "packages/order-service/dist/**"
+
+    - stage: Cross-Platform Matrix
+      matrix:
+        axes:
+          - axis:
+              name: OS
+              values: [linux, windows]
+          - axis:
+              name: NODE_VER
+              values: ["18", "20"]
+        excludes:
+          - exclude:
+              - axis:
+                  name: OS
+                  values: [windows]
+              - axis:
+                  name: NODE_VER
+                  values: ["18"]
+        stages:
+          - stage: Platform Test
+            steps:
+              - echo: "Testing on ${OS} with Node ${NODE_VER}"
+              - sh: "npm run test:e2e"
+
+  post:
+    always:
+      - echo: "Pipeline finished"
+    failure:
+      - slackSend:
+          channel: "#microservices"
+          message: "Build failed for ${JOB_NAME}"
+    cleanup:
+      - cleanWs: {}

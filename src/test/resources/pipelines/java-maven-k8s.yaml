@@ -1,0 +1,122 @@
+schemaVersion: 1
+pipeline:
+  agent:
+    kubernetes:
+      defaultContainer: maven
+      inheritFrom: kube-agent
+
+  environment:
+    APP_NAME: payment-service
+    REGISTRY: docker.io/myorg
+    DOCKER_CREDS:
+      credentials: docker-hub-creds
+
+  parameters:
+    - string:
+        name: VERSION
+        defaultValue: latest
+        description: "Version tag for the build"
+    - booleanParam:
+        name: SKIP_TESTS
+        defaultValue: false
+    - choice:
+        name: DEPLOY_ENV
+        choices: [dev, staging, prod]
+        description: "Target deployment environment"
+
+  options:
+    - timeout:
+        time: 1
+        unit: HOURS
+    - buildDiscarder:
+        numToKeep: 20
+        daysToKeep: 30
+    - skipDefaultCheckout: true
+    - timestamps: true
+    - disableConcurrentBuilds: true
+
+  triggers:
+    - pollSCM: "H/5 * * * *"
+
+  stages:
+    - stage: Checkout
+      steps:
+        - checkout: scm
+
+    - stage: Build
+      steps:
+        - sh: "mvn clean package -DskipTests"
+        - stash:
+            name: build-artifacts
+            includes: "target/**"
+
+    - stage: Test
+      when:
+        expression: "!params.SKIP_TESTS"
+      parallel:
+        - stage: Unit Tests
+          steps:
+            - unstash: build-artifacts
+            - sh: "mvn test"
+            - junit:
+                testResults: "**/surefire-reports/*.xml"
+                allowEmptyResults: true
+
+        - stage: Integration Tests
+          steps:
+            - unstash: build-artifacts
+            - sh: "mvn verify -Pintegration"
+            - junit:
+                testResults: "**/failsafe-reports/*.xml"
+                allowEmptyResults: true
+
+    - stage: Security Scan
+      steps:
+        - catchError:
+            buildResult: SUCCESS
+            stageResult: UNSTABLE
+            message: "Security scan had findings"
+            steps:
+              - sh: "./scripts/security-scan.sh"
+              - archiveArtifacts:
+                  artifacts: "scan-results/**"
+                  allowEmptyArchive: true
+
+    - stage: Docker Build
+      when:
+        branch: main
+      steps:
+        - withCredentials:
+            bindings:
+              - usernamePassword:
+                  usernameVariable: DOCKER_USER
+                  passwordVariable: DOCKER_PASS
+                  credentialsId: docker-hub-creds
+            steps:
+              - sh: "docker build -t ${REGISTRY}/${APP_NAME}:${VERSION} ."
+              - sh: "docker push ${REGISTRY}/${APP_NAME}:${VERSION}"
+
+    - stage: Deploy
+      when:
+        allOf:
+          - branch: main
+          - expression: "params.DEPLOY_ENV != 'prod'"
+      input:
+        message: "Deploy to ${params.DEPLOY_ENV}?"
+        ok: "Deploy"
+        submitter: "admin,release-team"
+      steps:
+        - sh: "./scripts/deploy.sh ${params.DEPLOY_ENV} ${VERSION}"
+
+  post:
+    always:
+      - cleanWs: {}
+    success:
+      - slackSend:
+          channel: "#builds"
+          message: "Build ${BUILD_NUMBER} succeeded"
+    failure:
+      - emailext:
+          to: "team@example.com"
+          subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER}"
+          body: "Check console: ${BUILD_URL}"

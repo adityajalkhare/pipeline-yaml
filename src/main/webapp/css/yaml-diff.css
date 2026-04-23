@@ -1,0 +1,175 @@
+/* Side-by-side diff view for YAML replay diff page.
+   Wrapper div provides rounded corners + clipping; inner table stays flat. */
+
+/* Rounded card container */
+.yaml-diff-wrapper {
+  border: var(--card-border-width, 1px) solid var(--card-border-color, #d0d7de);
+  border-radius: var(--table-border-radius, 0.75rem);
+  overflow: hidden;
+  margin-bottom: var(--section-padding, 1.625rem);
+}
+
+/* Plain flat table inside the wrapper */
+.yaml-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-size-monospace, 1em);
+  line-height: var(--line-height-base, 1.5);
+}
+
+/* Header */
+.yaml-diff-table > thead > tr > th {
+  padding: var(--table-padding, 0.55rem);
+  text-align: left;
+  font-family: var(--font-family-sans, sans-serif);
+  font-weight: var(--font-bold-weight, 600);
+  font-size: var(--font-size-sm, 0.875rem);
+  color: var(--table-header-foreground, #666);
+  background: var(--table-background, #f6f8fa);
+  border-bottom: var(--card-border-width, 1px) solid var(--card-border-color, #d0d7de);
+}
+
+/* Copy button floated right inside header code cells */
+.yaml-diff-copy-btn {
+  float: right;
+  padding: 4px !important;
+  min-height: 0 !important;
+  line-height: 1;
+}
+
+.yaml-diff-copy-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.yaml-diff-copy-btn .yaml-copied-icon {
+  display: none;
+}
+
+.yaml-diff-copy-btn.yaml-copy-btn--copied .yaml-copy-icon {
+  display: none;
+}
+
+.yaml-diff-copy-btn.yaml-copy-btn--copied .yaml-copied-icon {
+  display: block;
+}
+
+/* Body cells */
+.yaml-diff-table > tbody > tr > td {
+  padding: 1px var(--table-padding, 0.55rem);
+  background: var(--table-body-background, #fff);
+  color: var(--table-body-foreground, var(--text-color, #333));
+}
+
+/* Line number columns */
+.yaml-diff-table .yaml-diff-num {
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  text-align: right;
+  padding-right: var(--table-padding, 0.55rem);
+  padding-left: var(--table-padding, 0.55rem);
+  color: var(--text-color-secondary, #999);
+  user-select: none;
+  vertical-align: top;
+  border-right: var(--card-border-width, 1px) solid var(--card-border-color, #d0d7de);
+}
+
+/* Code columns */
+.yaml-diff-table .yaml-diff-code {
+  overflow-x: auto;
+  vertical-align: top;
+}
+
+/* Body code cells preserve whitespace; header cells use normal wrapping */
+.yaml-diff-table > tbody > tr > td.yaml-diff-code {
+  white-space: pre;
+}
+
+.yaml-diff-table > thead > tr > th.yaml-diff-code {
+  white-space: normal;
+}
+
+.yaml-diff-table .yaml-diff-code code {
+  font-family: inherit;
+  font-size: inherit;
+  background: none;
+  padding: 0;
+}
+
+/* Center divider between left and right panels */
+.yaml-diff-table > tbody > tr > td:nth-child(2),
+.yaml-diff-table > thead > tr > th:nth-child(2) {
+  border-right: 2px solid var(--card-border-color, #d0d7de);
+}
+
+/* Row colors */
+.yaml-diff-table td.diff-del {
+  background: color-mix(in sRGB, var(--red, #cf222e) 10%, transparent);
+}
+
+.yaml-diff-table td.diff-del code {
+  color: var(--red, #cf222e);
+}
+
+.yaml-diff-table td.diff-add {
+  background: color-mix(in sRGB, var(--green, #1a7f37) 10%, transparent);
+}
+
+.yaml-diff-table td.diff-add code {
+  color: var(--green, #1a7f37);
+}
+
+.yaml-diff-table td.diff-empty {
+  background: color-mix(in sRGB, var(--text-color-secondary, #666) 4%, transparent);
+}
+
+.yaml-diff-table td.diff-same {
+  background: var(--table-body-background, #fff);
+}
+
+/* Page heading */
+.yaml-diff-heading {
+  margin: 0 0 var(--section-padding, 1.625rem) 0;
+}
+
+/* Legend row above the table */
+.yaml-diff-legend {
+  display: flex;
+  gap: var(--section-padding, 1.625rem);
+  margin-bottom: var(--section-padding, 1.625rem);
+  font-size: var(--font-size-sm, 0.875rem);
+}
+
+.yaml-diff-legend-del,
+.yaml-diff-legend-add {
+  padding: 2px 8px;
+  border-radius: var(--form-input-border-radius, 0.625rem);
+  font-weight: 500;
+  font-size: var(--font-size-xs, 0.75rem);
+}
+
+.yaml-diff-legend-del {
+  background: color-mix(in sRGB, var(--red, #cf222e) 10%, transparent);
+  color: var(--red, #cf222e);
+}
+
+.yaml-diff-legend-add {
+  background: color-mix(in sRGB, var(--green, #1a7f37) 10%, transparent);
+  color: var(--green, #1a7f37);
+}
+
+/* Column-level selection: when user starts selecting in one side,
+   suppress text selection on the other side so copy grabs only that panel. */
+.yaml-diff-table.yaml-diff-select-left > tbody > tr > td:nth-child(3),
+.yaml-diff-table.yaml-diff-select-left > tbody > tr > td:nth-child(4) {
+  user-select: none;
+}
+
+.yaml-diff-table.yaml-diff-select-right > tbody > tr > td:nth-child(1),
+.yaml-diff-table.yaml-diff-select-right > tbody > tr > td:nth-child(2) {
+  user-select: none;
+}

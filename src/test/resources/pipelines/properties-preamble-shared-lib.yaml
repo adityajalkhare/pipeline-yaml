@@ -1,0 +1,131 @@
+schemaVersion: 1
+
+properties:
+  - buildDiscarder:
+      logRotator:
+        numToKeepStr: "10"
+        daysToKeepStr: "30"
+        artifactNumToKeepStr: "5"
+  - disableConcurrentBuilds: {}
+  - script: "parametersProvider.branches('master')"
+  - script: "parametersProvider.dropdown('environment', ['dev', 'staging', 'prod'])"
+  - script: "booleanParam(name: 'DRY_RUN', defaultValue: false)"
+
+vars:
+  BUILD_TOOL: maven
+  DEPLOY_REGIONS:
+    - us-east-1
+    - eu-west-1
+    - ap-southeast-1
+
+commands:
+  - name: notifyTeam
+    inputs:
+      - name: status
+        type: string
+      - name: channel
+        type: string
+    steps:
+      - slackSend:
+          message: "Build ${status}"
+          channel: "#ci-notifications"
+
+pipeline:
+  agent:
+    kubernetes:
+      defaultContainer: jnlp
+      inheritFrom: kube-agent
+      namespace: ci-builds
+
+  libraries:
+    - name: jenkins-shared-library
+      version: master
+    - name: platform-library
+      version: main
+
+  helpers:
+    - name: parseConfig
+      nonCPS: true
+      body: |
+        def parseConfig(String path) {
+          def raw = readFile(path)
+          return new groovy.json.JsonSlurper().parseText(raw)
+        }
+      params:
+        - name: path
+          type: String
+
+    - name: isDeployBranch
+      body: |
+        boolean isDeployBranch() {
+          return env.BRANCH_NAME in ['main', 'master', 'release']
+        }
+
+  environment:
+    APP_NAME: transaction-processor
+    JFROG_CREDS:
+      credentials: jfrog-credentials
+
+  stages:
+    - stage: Prepare
+      steps:
+        - checkout: scm
+        - sh:
+            script: "git rev-parse HEAD"
+            returnStdout: true
+            as: GIT_COMMIT
+
+    - stage: Build
+      steps:
+        - withMaven:
+            maven: M3
+            jdk: JDK17
+            steps:
+              - sh: "mvn clean package -DskipTests"
+        - stash:
+            name: artifacts
+            includes: "target/**"
+
+    - stage: Test
+      parallel:
+        - stage: Unit Tests
+          steps:
+            - unstash: artifacts
+            - sh: "mvn test"
+            - junit:
+                testResults: "**/surefire-reports/*.xml"
+
+        - stage: SonarQube Analysis
+          steps:
+            - withSonarQubeEnv: SonarQube
+              steps:
+                - sh: "mvn sonar:sonar"
+            - waitForQualityGate:
+                abortPipeline: true
+
+    - stage: Deploy
+      when:
+        branch: main
+      steps:
+        - if:
+            condition: "params.DRY_RUN"
+            steps:
+              - echo: "DRY RUN - skipping deployment"
+            else:
+              - sh: "./deploy.sh ${params.environment}"
+              - echo: "Deployed to ${params.environment}"
+
+  post:
+    always:
+      - echo: "Build finished"
+    success:
+      - archiveArtifacts:
+          artifacts: "target/*.jar"
+          fingerprint: true
+    failure:
+      - emailext:
+          to: "platform-team@example.com"
+          subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER}"
+          body: "Check: ${BUILD_URL}"
+    cleanup:
+      - cleanWs: {}

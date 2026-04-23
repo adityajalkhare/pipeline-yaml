@@ -1,0 +1,133 @@
+schemaVersion: 1
+pipeline:
+  agent:
+    node:
+      label: linux
+      customWorkspace: /opt/builds/activemq
+
+  parameters:
+    - choice:
+        name: JDK_VERSION
+        choices: ["17", "21"]
+        description: "JDK version to build with"
+    - booleanParam:
+        name: RUN_SONAR
+        defaultValue: false
+    - booleanParam:
+        name: DEPLOY_SNAPSHOT
+        defaultValue: false
+
+  options:
+    - buildDiscarder:
+        numToKeep: 10
+    - timeout:
+        time: 2
+        unit: HOURS
+    - timestamps: true
+    - skipDefaultCheckout: true
+    - disableConcurrentBuilds: true
+
+  triggers:
+    - cron: "H 3 * * *"
+
+  tools:
+    - maven: M3
+    - jdk: "JDK-${params.JDK_VERSION}"
+
+  stages:
+    - stage: Checkout
+      steps:
+        - checkout: scm
+        - sh:
+            script: "mvn -v"
+            returnStdout: true
+            as: MVN_VERSION
+        - echo: "Building with: ${MVN_VERSION}"
+
+    - stage: Build
+      steps:
+        - withEnv:
+            vars:
+              - "MAVEN_OPTS=-Xmx1024m -XX:MaxMetaspaceSize=256m"
+            steps:
+              - sh: "mvn clean install -DskipTests -T 2C"
+        - stash:
+            name: build-output
+            includes: "**/target/**"
+
+    - stage: Test
+      parallel:
+        - stage: Unit Tests
+          steps:
+            - unstash: build-output
+            - sh: "mvn test -fae"
+            - junit:
+                testResults: "**/surefire-reports/*.xml"
+                allowEmptyResults: true
+
+        - stage: Integration Tests
+          steps:
+            - unstash: build-output
+            - retry:
+                count: 2
+                steps:
+                  - sh: "mvn verify -Pintegration -fae"
+            - junit:
+                testResults: "**/failsafe-reports/*.xml"
+                allowEmptyResults: true
+
+    - stage: SonarQube
+      when:
+        expression: "params.RUN_SONAR"
+      steps:
+        - withCredentials:
+            bindings:
+              - string:
+                  variable: SONAR_TOKEN
+                  credentialsId: sonarqube-token
+            steps:
+              - withSonarQubeEnv: SonarQube
+                steps:
+                  - sh: "mvn sonar:sonar -Dsonar.token=${SONAR_TOKEN}"
+        - waitForQualityGate:
+            abortPipeline: false
+
+    - stage: Deploy Snapshot
+      when:
+        allOf:
+          - expression: "params.DEPLOY_SNAPSHOT"
+          - not:
+              tag: "v*"
+      steps:
+        - withEnv:
+            vars:
+              - "MAVEN_OPTS=-Xmx512m"
+            steps:
+              - sh: "mvn deploy -DskipTests"
+
+    - stage: Release
+      when:
+        tag: "v*"
+      steps:
+        - echo: "Tagged release detected"
+        - sh: "mvn deploy -DskipTests -Prelease"
+        - archiveArtifacts:
+            artifacts: "**/target/*.jar"
+            fingerprint: true
+
+  post:
+    always:
+      - junit:
+          testResults: "**/surefire-reports/*.xml, **/failsafe-reports/*.xml"
+          allowEmptyResults: true
+    success:
+      - echo: "Build succeeded"
+    failure:
+      - emailext:
+          to: "dev-team@example.com"
+          subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER} (JDK ${params.JDK_VERSION})"
+          body: "Build failed. Check: ${BUILD_URL}"
+    unstable:
+      - echo: "Build is unstable - test failures detected"
+    cleanup:
+      - deleteDir: {}
