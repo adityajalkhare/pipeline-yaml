@@ -250,4 +250,145 @@ public class GroovyToYamlConverterTest {
         String yaml = new String(getClass().getResourceAsStream("/pipelines/minimal.yaml").readAllBytes());
         assertRoundTrip(yaml);
     }
+
+    // -- Docker agent single-line (bug fix: inline nested block) --
+
+    @Test public void direct_singleLineDockerAgent_converts() {
+        // User-written Groovy with single-line agent { docker { image '...' } }
+        String groovy =
+            "pipeline {\n" +
+            "    agent { docker { image 'maven:3.8' } }\n" +
+            "    stages {\n" +
+            "        stage('Build') {\n" +
+            "            steps {\n" +
+            "                sh 'mvn package'\n" +
+            "            }\n" +
+            "        }\n" +
+            "    }\n" +
+            "}\n";
+        String yaml = GroovyToYamlConverter.convert(groovy);
+        assertTrue(yaml, yaml.contains("docker:"));
+        assertTrue(yaml, yaml.contains("image:") && yaml.contains("maven:3.8"));
+    }
+
+    @Test public void direct_singleLineDockerAgentWithArgs_converts() {
+        String groovy =
+            "pipeline {\n" +
+            "    agent { docker { image 'maven:3.8' args '-v /tmp:/tmp' } }\n" +
+            "    stages {\n" +
+            "        stage('Build') {\n" +
+            "            steps {\n" +
+            "                sh 'mvn package'\n" +
+            "            }\n" +
+            "        }\n" +
+            "    }\n" +
+            "}\n";
+        String yaml = GroovyToYamlConverter.convert(groovy);
+        assertTrue(yaml, yaml.contains("docker:"));
+        assertTrue(yaml, yaml.contains("image:") && yaml.contains("maven:3.8"));
+        assertTrue(yaml, yaml.contains("args:") && yaml.contains("-v /tmp:/tmp"));
+    }
+
+    // -- Properties preamble round-trip --
+
+    @Test public void roundTrip_propertiesPreamble() throws Exception {
+        String yaml =
+            "schemaVersion: 1\n" +
+            "properties:\n" +
+            "  - disableConcurrentBuilds: {}\n" +
+            "  - buildDiscarder:\n" +
+            "      logRotator:\n" +
+            "        numToKeepStr: '10'\n" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: S\n" +
+            "      steps:\n" +
+            "        - echo: hi\n";
+        String groovyOut = groovy(yaml);
+        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        assertTrue(yamlBack, yamlBack.contains("properties:"));
+        assertTrue(yamlBack, yamlBack.indexOf("properties:") < yamlBack.indexOf("pipeline:"));
+    }
+
+    // -- Vars round-trip --
+
+    @Test public void roundTrip_vars() throws Exception {
+        String yaml =
+            "schemaVersion: 1\n" +
+            "vars:\n" +
+            "  APP_NAME: my-app\n" +
+            "  MAX_RETRIES: 3\n" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: S\n" +
+            "      steps:\n" +
+            "        - echo: hi\n";
+        String groovyOut = groovy(yaml);
+        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        assertTrue(yamlBack, yamlBack.contains("vars:"));
+        assertTrue(yamlBack, yamlBack.contains("APP_NAME:"));
+        assertTrue(yamlBack, yamlBack.indexOf("vars:") < yamlBack.indexOf("pipeline:"));
+    }
+
+    // -- Parallel stages round-trip --
+
+    @Test public void roundTrip_parallel() throws Exception {
+        assertRoundTrip(
+            "schemaVersion: 1\n" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: Parallel\n" +
+            "      parallel:\n" +
+            "        - stage: Unit\n" +
+            "          steps:\n" +
+            "            - sh: mvn test\n" +
+            "        - stage: Lint\n" +
+            "          steps:\n" +
+            "            - sh: mvn checkstyle:check\n");
+    }
+
+    // -- Matrix round-trip --
+
+    @Test public void roundTrip_matrixSimple() throws Exception {
+        assertRoundTrip(
+            "schemaVersion: 1\n" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: CrossPlatform\n" +
+            "      matrix:\n" +
+            "        axes:\n" +
+            "          - axis:\n" +
+            "              name: OS\n" +
+            "              values:\n" +
+            "                - linux\n" +
+            "                - windows\n" +
+            "        stages:\n" +
+            "          - stage: Build\n" +
+            "            steps:\n" +
+            "              - sh: make\n");
+    }
+
+    // -- withCredentials round-trip --
+
+    @Test public void roundTrip_withCredentials() throws Exception {
+        assertRoundTrip(
+            "schemaVersion: 1\n" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: Deploy\n" +
+            "      steps:\n" +
+            "        - withCredentials:\n" +
+            "            bindings:\n" +
+            "              - usernamePassword:\n" +
+            "                  credentialsId: my-creds\n" +
+            "                  usernameVariable: USER\n" +
+            "                  passwordVariable: PASS\n" +
+            "            steps:\n" +
+            "              - sh: deploy.sh\n");
+    }
 }

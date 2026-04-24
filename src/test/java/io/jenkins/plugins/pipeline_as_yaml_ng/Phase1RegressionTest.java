@@ -570,6 +570,16 @@ public class Phase1RegressionTest {
         assertTrue(issues.stream().anyMatch(i -> i.getMessage().contains("parameters") || i.getMessage().contains("properties")));
     }
 
+    @Test public void validator_conflict_triggers_and_properties() {
+        YamlValidator v = new YamlValidator();
+        List<ValidationIssue> issues = v.validate(
+                "schemaVersion: 1\n" +
+                "properties:\n  - disableConcurrentBuilds: {}\n" +
+                "pipeline:\n  agent: any\n  triggers:\n    - cron: 'H 2 * * *'\n" +
+                "  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(issues.stream().anyMatch(i -> i.getMessage().contains("triggers") || i.getMessage().contains("properties")));
+    }
+
     @Test public void validator_groovy_interpolation_in_include_path() {
         YamlValidator v = new YamlValidator();
         // !include with ${VAR} - cross-layer confusion

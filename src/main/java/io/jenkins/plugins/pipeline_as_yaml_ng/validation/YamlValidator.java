@@ -94,6 +94,7 @@ public class YamlValidator {
         if (hasPipeline) {
             JsonNode pipeline = root.get("pipeline");
             boolean hasDeclParams = pipeline.has("parameters") && !pipeline.get("parameters").isNull();
+            boolean hasDeclTriggers = pipeline.has("triggers") && !pipeline.get("triggers").isNull();
             boolean hasPropertiesPreamble = root.has("properties") && !root.get("properties").isNull();
             if (hasDeclParams && hasPropertiesPreamble) {
                 issues.add(ValidationIssue.error(
@@ -101,6 +102,13 @@ public class YamlValidator {
                         "properties",
                         "Cannot use both declarative 'pipeline.parameters:' and top-level 'properties:'. " +
                         "Use one approach: either 'pipeline.parameters:' (declarative) or 'properties:' preamble (scripted-style), not both."));
+            }
+            if (hasDeclTriggers && hasPropertiesPreamble) {
+                issues.add(ValidationIssue.error(
+                        lineOf(rawYaml, "properties"),
+                        "properties",
+                        "Cannot use both declarative 'pipeline.triggers:' and top-level 'properties:'. " +
+                        "Use one approach: either 'pipeline.triggers:' (declarative) or 'properties:' preamble (scripted-style), not both."));
             }
 
             if (!pipeline.has("agent") || pipeline.get("agent").isNull()) {

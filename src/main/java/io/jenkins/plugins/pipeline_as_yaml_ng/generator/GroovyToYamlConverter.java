@@ -187,11 +187,29 @@ public final class GroovyToYamlConverter {
 
     static void convertInlineAgent(String agentLine, StringBuilder sb, int indent) {
         String pad = " ".repeat(indent);
-        // agent { label 'x' }
+        // Strip outer braces: { ... }
         String inner = agentLine;
         if (inner.startsWith("{")) inner = inner.substring(1);
         if (inner.endsWith("}")) inner = inner.substring(0, inner.length() - 1);
         inner = inner.trim();
+
+        // Nested inline block: docker { image 'maven:3.8' args '-v /tmp:/tmp' }
+        Matcher nested = Pattern.compile("(\\w+)\\s*\\{(.+?)\\}\\s*").matcher(inner);
+        if (nested.matches()) {
+            String agentType = nested.group(1).trim();
+            String fields = nested.group(2).trim();
+            sb.append(pad).append("agent:\n");
+            sb.append(pad).append("  ").append(agentType).append(":\n");
+            Pattern kvPat = Pattern.compile("(\\w+)\\s+['\"]([^'\"]+)['\"]");
+            Matcher kvMatcher = kvPat.matcher(fields);
+            while (kvMatcher.find()) {
+                sb.append(pad).append("    ").append(kvMatcher.group(1))
+                  .append(": ").append(yamlValue(kvMatcher.group(2))).append("\n");
+            }
+            return;
+        }
+
+        // Simple inline: label 'x' or node 'y'
         Matcher m = Pattern.compile("(\\w+)\\s+['\"](.+?)['\"]").matcher(inner);
         if (m.matches()) {
             sb.append(pad).append("agent:\n");
