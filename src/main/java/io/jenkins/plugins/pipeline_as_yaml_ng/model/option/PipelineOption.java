@@ -199,6 +199,9 @@ public class PipelineOption {
                 case "disableresume":
                     opt.setKind(Kind.DISABLE_RESUME);
                     break;
+                case "parallelsalwaysfailfast":
+                    opt.setKind(Kind.PARALLELS_ALWAYS_FAIL_FAST);
+                    break;
                 default:
                     // Unknown option - store as QUIET_PERIOD placeholder with no data
                     // so it is at least deserialized without exception.

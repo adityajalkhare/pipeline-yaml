@@ -9,6 +9,7 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.option.PipelineOption;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.post.Post;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.Step;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.StepDeserializer;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.ItemsExpression;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.tool.ToolDefinition;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.when.WhenCondition;
 
@@ -17,11 +18,41 @@ import java.util.Map;
 
 /**
  * Represents a {@code stage:} entry under {@code stages:}.
+ *
+ * When the {@code each:} field is set (no {@code stage:} name required), this entry becomes
+ * a dynamic loop that generates {@code items.each { as -> }} Groovy wrapping the sub-stages.
+ *
+ * <pre>
+ * stages:
+ *   - each:
+ *       items: "['api', 'web', 'worker']"
+ *       as: svc
+ *     stages:
+ *       - stage: "Deploy ${svc}"
+ *         steps:
+ *           - sh: "deploy.sh ${svc}"
+ * </pre>
  */
 public class Stage {
 
+    /**
+     * Iteration directive for stage-level {@code each:} loops.
+     */
+    public static class EachDirective {
+        @JsonProperty("items") private ItemsExpression items;
+        @JsonProperty("as") private String as;
+
+        public ItemsExpression getItems() { return items; }
+        public void setItems(ItemsExpression items) { this.items = items; }
+        public String getAs() { return as; }
+        public void setAs(String as) { this.as = as; }
+    }
+
     @JsonProperty("stage")
     private String name;
+
+    @JsonProperty("each")
+    private EachDirective each;
 
     @JsonProperty("agent")
     private Agent agent;
@@ -61,6 +92,9 @@ public class Stage {
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
+
+    public EachDirective getEach() { return each; }
+    public void setEach(EachDirective each) { this.each = each; }
 
     public Agent getAgent() { return agent; }
     public void setAgent(Agent agent) { this.agent = agent; }

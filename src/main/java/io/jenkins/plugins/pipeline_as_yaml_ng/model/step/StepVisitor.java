@@ -4,7 +4,6 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.BuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.CopyArtifactsStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.WaitForBuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.EachStep;
-import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.ForEachStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.IfStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.SwitchStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.TryCatchStep;
@@ -143,7 +142,6 @@ public interface StepVisitor {
 
     // --- Control flow ---
     void visitIf(IfStep step);
-    void visitForEach(ForEachStep step);
     void visitEach(EachStep step);
     void visitTryCatch(TryCatchStep step);
     void visitWaitUntil(WaitUntilStep step);

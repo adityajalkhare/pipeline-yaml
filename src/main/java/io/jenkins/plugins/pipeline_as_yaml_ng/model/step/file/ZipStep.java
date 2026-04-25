@@ -19,20 +19,20 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.StepVisitor;
 public class ZipStep extends Step {
     @JsonProperty("zipFile") private String zipFile;
     @JsonProperty("glob") private String glob;
-    @JsonProperty("archive") private boolean archive;
+    @JsonProperty("archive") private Boolean archive;
     @JsonProperty("dir") private String dir;
-    @JsonProperty("overwrite") private boolean overwrite;
+    @JsonProperty("overwrite") private Boolean overwrite;
 
     public String getZipFile() { return zipFile; }
     public void setZipFile(String zipFile) { this.zipFile = zipFile; }
     public String getGlob() { return glob; }
     public void setGlob(String glob) { this.glob = glob; }
-    public boolean isArchive() { return archive; }
-    public void setArchive(boolean archive) { this.archive = archive; }
+    public Boolean getArchive() { return archive; }
+    public void setArchive(Boolean archive) { this.archive = archive; }
     public String getDir() { return dir; }
     public void setDir(String dir) { this.dir = dir; }
-    public boolean isOverwrite() { return overwrite; }
-    public void setOverwrite(boolean overwrite) { this.overwrite = overwrite; }
+    public Boolean getOverwrite() { return overwrite; }
+    public void setOverwrite(Boolean overwrite) { this.overwrite = overwrite; }
 
     @Override public void accept(StepVisitor visitor) { visitor.visitZip(this); }
 }

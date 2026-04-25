@@ -40,10 +40,25 @@ public class TryCatchStep extends Step {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class CatchClause {
         @JsonProperty("variable") private String variable;
+        /**
+         * Optional exception type to catch. When omitted, catches any exception (bare catch).
+         * Examples: "Exception", "IOException", "hudson.AbortException"
+         *
+         * <pre>
+         * catch:
+         *   type: IOException
+         *   variable: e
+         *   steps:
+         *     - echo: "IO error"
+         * </pre>
+         */
+        @JsonProperty("type") private String exceptionType;
         @JsonProperty("steps") private List<Step> steps;
 
         public String getVariable() { return variable; }
         public void setVariable(String variable) { this.variable = variable; }
+        public String getExceptionType() { return exceptionType; }
+        public void setExceptionType(String exceptionType) { this.exceptionType = exceptionType; }
         public List<Step> getSteps() { return steps; }
         public void setSteps(List<Step> steps) { this.steps = steps; }
     }

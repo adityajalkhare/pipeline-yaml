@@ -17,9 +17,15 @@ import java.util.List;
  *       - case: main
  *         steps:
  *           - sh: ./deploy-prod.sh
+ *         # terminator defaults to 'break'; use 'continue' to jump to next enclosing loop iteration
  *       - case: develop
  *         steps:
  *           - sh: ./deploy-dev.sh
+ *       - case: staging    # no steps = fall-through to next case
+ *       - case: preprod
+ *         steps:
+ *           - sh: ./deploy-staging.sh
+ *         terminator: continue
  *     default:
  *       - echo: "unknown branch"
  * </pre>
@@ -43,10 +49,19 @@ public class SwitchStep extends Step {
     public static class CaseClause {
         @JsonProperty("case") private String value;
         @JsonProperty("steps") private List<Step> steps;
+        /**
+         * Controls the statement emitted after the case body.
+         * Omit (or set to "break") for normal case exit.
+         * Set to "continue" to jump to the next iteration of the enclosing loop.
+         * No value needed on a fall-through label (a case with no steps).
+         */
+        @JsonProperty("terminator") private String terminator;
 
         public String getValue() { return value; }
         public void setValue(String value) { this.value = value; }
         public List<Step> getSteps() { return steps; }
         public void setSteps(List<Step> steps) { this.steps = steps; }
+        public String getTerminator() { return terminator; }
+        public void setTerminator(String terminator) { this.terminator = terminator; }
     }
 }

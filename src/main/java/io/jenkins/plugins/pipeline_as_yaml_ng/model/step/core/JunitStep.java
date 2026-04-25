@@ -22,31 +22,31 @@ public class JunitStep extends Step {
     private String testResults;
 
     @JsonProperty("allowEmptyResults")
-    private boolean allowEmptyResults;
+    private Boolean allowEmptyResults;
 
     @JsonProperty("checksName")
     private String checksName;
 
     @JsonProperty("keepLongStdio")
-    private boolean keepLongStdio;
+    private Boolean keepLongStdio;
 
     @JsonProperty("skipPublishingChecks")
-    private boolean skipPublishingChecks;
+    private Boolean skipPublishingChecks;
 
     public String getTestResults() { return testResults; }
     public void setTestResults(String testResults) { this.testResults = testResults; }
 
-    public boolean isAllowEmptyResults() { return allowEmptyResults; }
-    public void setAllowEmptyResults(boolean allowEmptyResults) { this.allowEmptyResults = allowEmptyResults; }
+    public Boolean getAllowEmptyResults() { return allowEmptyResults; }
+    public void setAllowEmptyResults(Boolean allowEmptyResults) { this.allowEmptyResults = allowEmptyResults; }
 
     public String getChecksName() { return checksName; }
     public void setChecksName(String checksName) { this.checksName = checksName; }
 
-    public boolean isKeepLongStdio() { return keepLongStdio; }
-    public void setKeepLongStdio(boolean keepLongStdio) { this.keepLongStdio = keepLongStdio; }
+    public Boolean getKeepLongStdio() { return keepLongStdio; }
+    public void setKeepLongStdio(Boolean keepLongStdio) { this.keepLongStdio = keepLongStdio; }
 
-    public boolean isSkipPublishingChecks() { return skipPublishingChecks; }
-    public void setSkipPublishingChecks(boolean skipPublishingChecks) { this.skipPublishingChecks = skipPublishingChecks; }
+    public Boolean getSkipPublishingChecks() { return skipPublishingChecks; }
+    public void setSkipPublishingChecks(Boolean skipPublishingChecks) { this.skipPublishingChecks = skipPublishingChecks; }
 
     @Override
     public void accept(StepVisitor visitor) {

@@ -11,9 +11,9 @@ public class TarStep extends Step {
     @JsonProperty("file") private String file;
     @JsonProperty("glob") private String glob;
     @JsonProperty("dir") private String dir;
-    @JsonProperty("archive") private boolean archive;
-    @JsonProperty("compress") private boolean compress;
-    @JsonProperty("overwrite") private boolean overwrite;
+    @JsonProperty("archive") private Boolean archive;
+    @JsonProperty("compress") private Boolean compress;
+    @JsonProperty("overwrite") private Boolean overwrite;
     @JsonProperty("excludes") private String excludes;
 
     public String getFile() { return file; }
@@ -22,12 +22,12 @@ public class TarStep extends Step {
     public void setGlob(String glob) { this.glob = glob; }
     public String getDir() { return dir; }
     public void setDir(String dir) { this.dir = dir; }
-    public boolean isArchive() { return archive; }
-    public void setArchive(boolean archive) { this.archive = archive; }
-    public boolean isCompress() { return compress; }
-    public void setCompress(boolean compress) { this.compress = compress; }
-    public boolean isOverwrite() { return overwrite; }
-    public void setOverwrite(boolean overwrite) { this.overwrite = overwrite; }
+    public Boolean getArchive() { return archive; }
+    public void setArchive(Boolean archive) { this.archive = archive; }
+    public Boolean getCompress() { return compress; }
+    public void setCompress(Boolean compress) { this.compress = compress; }
+    public Boolean getOverwrite() { return overwrite; }
+    public void setOverwrite(Boolean overwrite) { this.overwrite = overwrite; }
     public String getExcludes() { return excludes; }
     public void setExcludes(String excludes) { this.excludes = excludes; }
 

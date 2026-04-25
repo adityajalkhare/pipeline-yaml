@@ -8,8 +8,8 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.BuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.CopyArtifactsStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.WaitForBuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.EachStep;
-import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.ForEachStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.IfStep;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.ItemsExpression;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.SwitchStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.TryCatchStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.WaitUntilStep;
@@ -95,7 +95,15 @@ public class StepDeserializer extends StdDeserializer<Step> {
             case "unstable" -> deserializeUnstableStep(p, value);
             case "isUnix" -> deserializeIsUnixStep(value);
             // --- SCM ---
-            case "git" -> p.getCodec().treeToValue(value, GitStep.class);
+            case "git" -> {
+                // Support both shorthand string form: "git: URL" and object form: "git: { url: ... }"
+                if (value.isTextual()) {
+                    GitStep gs = new GitStep();
+                    gs.setUrl(value.asText());
+                    yield gs;
+                }
+                yield p.getCodec().treeToValue(value, GitStep.class);
+            }
             case "readTrusted" -> p.getCodec().treeToValue(value, ReadTrustedStep.class);
             case "library" -> p.getCodec().treeToValue(value, LibraryStep.class);
             // --- File I/O ---
@@ -121,7 +129,7 @@ public class StepDeserializer extends StdDeserializer<Step> {
             case "writeCSV" -> p.getCodec().treeToValue(value, WriteCsvStep.class);
             case "readMavenPom" -> p.getCodec().treeToValue(value.isNull() ? p.getCodec().createObjectNode() : value, ReadMavenPomStep.class);
             case "writeMavenPom" -> p.getCodec().treeToValue(value, WriteMavenPomStep.class);
-            case "readTOML" -> p.getCodec().treeToValue(value, ReadTomlStep.class);
+            case "readTOML", "readToml" -> p.getCodec().treeToValue(value, ReadTomlStep.class);
             // --- Notifications ---
             case "mail" -> p.getCodec().treeToValue(value, MailStep.class);
             case "emailext" -> p.getCodec().treeToValue(value, EmailextStep.class);
@@ -162,7 +170,6 @@ public class StepDeserializer extends StdDeserializer<Step> {
             case "wrap" -> deserializeWrapStep(p, ctx, value);
             // --- Control flow ---
             case "if" -> deserializeIfStep(p, ctx, value);
-            case "forEach" -> deserializeForEachStep(p, ctx, value);
             case "each" -> deserializeEachStep(p, ctx, value);
             case "tryCatch", "try" -> deserializeTryCatchStep(p, ctx, value);
             case "waitUntil" -> deserializeWaitUntilStep(p, ctx, value);
@@ -260,6 +267,18 @@ public class StepDeserializer extends StdDeserializer<Step> {
                             if (b.has("credentialsId")) binding.setCredentialsId(b.get("credentialsId").asText());
                             if (b.has("usernameVariable")) binding.setUsernameVariable(b.get("usernameVariable").asText());
                             if (b.has("passphraseVariable")) binding.setPassphraseVariable(b.get("passphraseVariable").asText());
+                            break;
+                        case "certificate":
+                            binding.setKind(WithCredentialsStep.Binding.Kind.CERTIFICATE);
+                            if (b.has("credentialsId")) binding.setCredentialsId(b.get("credentialsId").asText());
+                            if (b.has("keystoreVariable")) binding.setKeystoreVariable(b.get("keystoreVariable").asText());
+                            if (b.has("aliasVariable")) binding.setAliasVariable(b.get("aliasVariable").asText());
+                            if (b.has("passwordVariable")) binding.setPasswordVariable(b.get("passwordVariable").asText());
+                            break;
+                        case "usernameColonPassword":
+                            binding.setKind(WithCredentialsStep.Binding.Kind.USERNAME_COLON_PASSWORD);
+                            if (b.has("credentialsId")) binding.setCredentialsId(b.get("credentialsId").asText());
+                            if (b.has("variable")) binding.setVariable(b.get("variable").asText());
                             break;
                         default:
                             binding.setKind(WithCredentialsStep.Binding.Kind.STRING);
@@ -489,16 +508,6 @@ public class StepDeserializer extends StdDeserializer<Step> {
         return step;
     }
 
-    private ForEachStep deserializeForEachStep(JsonParser p, DeserializationContext ctx, JsonNode value) throws IOException {
-        ForEachStep step = new ForEachStep();
-        if (value.isObject()) {
-            if (value.has("items")) step.setItems(value.get("items").asText());
-            if (value.has("variable")) step.setVariable(value.get("variable").asText());
-            if (value.has("steps")) step.setSteps(deserializeStepList(p, ctx, value.get("steps")));
-        }
-        return step;
-    }
-
     private TryCatchStep deserializeTryCatchStep(JsonParser p, DeserializationContext ctx, JsonNode value) throws IOException {
         TryCatchStep step = new TryCatchStep();
         if (value.isObject()) {
@@ -510,6 +519,7 @@ public class StepDeserializer extends StdDeserializer<Step> {
                     // catch: [step list] shorthand
                     clause.setSteps(deserializeStepList(p, ctx, catchNode));
                 } else if (catchNode.isObject()) {
+                    if (catchNode.has("type")) clause.setExceptionType(catchNode.get("type").asText());
                     if (catchNode.has("variable")) clause.setVariable(catchNode.get("variable").asText());
                     if (catchNode.has("steps")) clause.setSteps(deserializeStepList(p, ctx, catchNode.get("steps")));
                 }
@@ -565,6 +575,7 @@ public class StepDeserializer extends StdDeserializer<Step> {
                     SwitchStep.CaseClause clause = new SwitchStep.CaseClause();
                     if (caseNode.has("case")) clause.setValue(caseNode.get("case").asText());
                     if (caseNode.has("steps")) clause.setSteps(deserializeStepList(p, ctx, caseNode.get("steps")));
+                    if (caseNode.has("terminator")) clause.setTerminator(caseNode.get("terminator").asText());
                     cases.add(clause);
                 }
                 step.setCases(cases);
@@ -817,8 +828,12 @@ public class StepDeserializer extends StdDeserializer<Step> {
     private EachStep deserializeEachStep(JsonParser p, DeserializationContext ctx, JsonNode value) throws IOException {
         EachStep step = new EachStep();
         if (value.isObject()) {
-            if (value.has("in")) step.setIn(value.get("in").asText());
-            if (value.has("var")) step.setVar(value.get("var").asText());
+            if (value.has("items")) {
+                JsonParser ip = value.get("items").traverse(p.getCodec());
+                ip.nextToken();
+                step.setItems(ctx.readValue(ip, ItemsExpression.class));
+            }
+            if (value.has("as")) step.setAs(value.get("as").asText());
             if (value.has("steps")) step.setSteps(deserializeStepList(p, ctx, value.get("steps")));
         }
         return step;

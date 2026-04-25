@@ -19,8 +19,8 @@ public class UnzipStep extends Step {
     @JsonProperty("zipFile") private String zipFile;
     @JsonProperty("dir") private String dir;
     @JsonProperty("glob") private String glob;
-    @JsonProperty("read") private boolean read;
-    @JsonProperty("quiet") private boolean quiet;
+    @JsonProperty("read") private Boolean read;
+    @JsonProperty("quiet") private Boolean quiet;
     @JsonProperty("charset") private String charset;
 
     public String getZipFile() { return zipFile; }
@@ -29,10 +29,10 @@ public class UnzipStep extends Step {
     public void setDir(String dir) { this.dir = dir; }
     public String getGlob() { return glob; }
     public void setGlob(String glob) { this.glob = glob; }
-    public boolean isRead() { return read; }
-    public void setRead(boolean read) { this.read = read; }
-    public boolean isQuiet() { return quiet; }
-    public void setQuiet(boolean quiet) { this.quiet = quiet; }
+    public Boolean getRead() { return read; }
+    public void setRead(Boolean read) { this.read = read; }
+    public Boolean getQuiet() { return quiet; }
+    public void setQuiet(Boolean quiet) { this.quiet = quiet; }
     public String getCharset() { return charset; }
     public void setCharset(String charset) { this.charset = charset; }
 

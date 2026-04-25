@@ -35,7 +35,8 @@
                 <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
               </button>
             </div>
-            <textarea id="yaml-input" rows="28" class="jenkins-input yaml-preview-input">schemaVersion: 1
+            <div class="yaml-input-wrapper">
+              <textarea id="yaml-input" rows="28" class="yaml-preview-input">schemaVersion: 1
 pipeline:
   agent: any
   stages:
@@ -48,6 +49,7 @@ pipeline:
     - stage: Deploy
       steps:
         - sh: echo "Deploying..."</textarea>
+            </div>
             <div class="yaml-preview-buttons">
               <button type="button" id="btn-generate" class="jenkins-button jenkins-button--primary">Generate Groovy</button>
               <button type="button" id="btn-validate" class="jenkins-button">Validate YAML</button>
@@ -61,7 +63,9 @@ pipeline:
                 <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
               </button>
             </div>
-            <pre id="output-area" class="yaml-preview-output">Click Generate or Validate to see results here.</pre>
+            <div class="yaml-output-wrapper">
+              <pre id="output-area" class="yaml-preview-output">Click Generate or Validate to see results here.</pre>
+            </div>
           </div>
         </div>
       </div>
@@ -77,7 +81,8 @@ pipeline:
                 <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
               </button>
             </div>
-            <textarea id="groovy-input" rows="28" class="jenkins-input yaml-preview-input">pipeline {
+            <div class="yaml-input-wrapper">
+              <textarea id="groovy-input" rows="28" class="yaml-preview-input">pipeline {
     agent any
     stages {
         stage('Build') {
@@ -87,6 +92,7 @@ pipeline:
         }
     }
 }</textarea>
+            </div>
             <div class="yaml-preview-buttons">
               <button type="button" id="btn-convert" class="jenkins-button jenkins-button--primary">Convert to YAML</button>
             </div>
@@ -99,7 +105,9 @@ pipeline:
                 <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
               </button>
             </div>
-            <pre id="convert-output" class="yaml-preview-output">Click Convert to YAML to see results here.</pre>
+            <div class="yaml-output-wrapper">
+              <pre id="convert-output" class="yaml-preview-output">Click Convert to YAML to see results here.</pre>
+            </div>
           </div>
         </div>
       </div>

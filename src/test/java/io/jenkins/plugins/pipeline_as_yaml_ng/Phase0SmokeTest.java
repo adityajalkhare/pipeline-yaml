@@ -200,7 +200,7 @@ class Phase0SmokeTest {
             """);
         JunitStep step = (JunitStep) firstStep(yaml);
         assertEquals("**/surefire-reports/*.xml", step.getTestResults());
-        assertTrue(step.isAllowEmptyResults());
+        assertTrue(step.getAllowEmptyResults());
     }
 
     @Test

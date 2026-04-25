@@ -84,5 +84,14 @@ public class WithCredentialsStep extends Step {
 
         public String getPassphraseVariable() { return passphraseVariable; }
         public void setPassphraseVariable(String passphraseVariable) { this.passphraseVariable = passphraseVariable; }
+
+        private String keystoreVariable;
+        private String aliasVariable;
+
+        public String getKeystoreVariable() { return keystoreVariable; }
+        public void setKeystoreVariable(String keystoreVariable) { this.keystoreVariable = keystoreVariable; }
+
+        public String getAliasVariable() { return aliasVariable; }
+        public void setAliasVariable(String aliasVariable) { this.aliasVariable = aliasVariable; }
     }
 }

@@ -11,8 +11,8 @@ public class UntarStep extends Step {
     @JsonProperty("file") private String file;
     @JsonProperty("dir") private String dir;
     @JsonProperty("glob") private String glob;
-    @JsonProperty("read") private boolean read;
-    @JsonProperty("quiet") private boolean quiet;
+    @JsonProperty("read") private Boolean read;
+    @JsonProperty("quiet") private Boolean quiet;
 
     public String getFile() { return file; }
     public void setFile(String file) { this.file = file; }
@@ -20,10 +20,10 @@ public class UntarStep extends Step {
     public void setDir(String dir) { this.dir = dir; }
     public String getGlob() { return glob; }
     public void setGlob(String glob) { this.glob = glob; }
-    public boolean isRead() { return read; }
-    public void setRead(boolean read) { this.read = read; }
-    public boolean isQuiet() { return quiet; }
-    public void setQuiet(boolean quiet) { this.quiet = quiet; }
+    public Boolean getRead() { return read; }
+    public void setRead(Boolean read) { this.read = read; }
+    public Boolean getQuiet() { return quiet; }
+    public void setQuiet(Boolean quiet) { this.quiet = quiet; }
 
     @Override public void accept(StepVisitor visitor) { visitor.visitUntar(this); }
 }

@@ -120,7 +120,7 @@ public class Phase1RegressionTest {
 
     @Test public void buildNameStep() throws Exception {
         String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - buildName:\n            name: '#${BUILD_NUMBER}'\n");
-        assertTrue(g, g.contains("buildName '#${BUILD_NUMBER}'"));
+        assertTrue(g, g.contains("buildName \"#${BUILD_NUMBER}\""));
     }
 
     @Test public void buildDescriptionStep() throws Exception {
@@ -240,14 +240,131 @@ public class Phase1RegressionTest {
     // -----------------------------------------------------------------------
 
     @Test public void eachStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            in: modules\n            var: m\n            steps:\n              - sh: build ${m}\n");
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: modules\n            as: m\n            steps:\n              - sh: build ${m}\n");
         assertTrue(g, g.contains("modules.each { m ->"));
         assertTrue(g, g.contains("sh \"build ${m}\""));
     }
 
     @Test public void eachStep_defaultVar() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            in: items\n            steps:\n              - echo: done\n");
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: items\n            steps:\n              - echo: done\n");
         assertTrue(g, g.contains("items.each { it ->"));
+    }
+
+    @Test public void eachStep_itemsAsYamlList() throws Exception {
+        // items: [api, ui, worker] - native YAML list, no quoting
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: [api, ui, worker]\n            as: svc\n            steps:\n              - sh: deploy.sh ${svc}\n");
+        assertTrue(g, g.contains("['api', 'ui', 'worker'].each { svc ->"));
+    }
+
+    @Test public void eachStep_itemsAsParam() throws Exception {
+        // items: {param: SRVC, tokenize: ","} - tokenizes a Jenkins parameter
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              param: SRVC\n              tokenize: \",\"\n            as: svc\n            steps:\n              - sh: deploy.sh ${svc}\n");
+        assertTrue(g, g.contains("params.SRVC.tokenize(',').each { svc ->"));
+    }
+
+    @Test public void eachStep_itemsAsParamNoSplit() throws Exception {
+        // items: {param: SERVICES} - iterate directly over a list param (no split)
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              param: SERVICES\n            as: svc\n            steps:\n              - echo: ${svc}\n");
+        assertTrue(g, g.contains("params.SERVICES.each { svc ->"));
+    }
+
+    @Test public void eachStep_itemsAsEnv() throws Exception {
+        // items: {env: MODULES, tokenize: ":"} - tokenizes an environment variable
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              env: MODULES\n              tokenize: \":\"\n            as: m\n            steps:\n              - sh: build ${m}\n");
+        assertTrue(g, g.contains("env.MODULES.tokenize(':').each { m ->"));
+    }
+
+    @Test public void eachStep_itemsAsExpr() throws Exception {
+        // items: {expr: <groovy>} - explicit Groovy expression escape hatch
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              expr: \"readFile('list.txt').trim().split('\\\\n')\"\n            as: line\n            steps:\n              - echo: ${line}\n");
+        assertTrue(g, g.contains("readFile('list.txt').trim().split('\\n').each { line ->"));
+    }
+
+    @Test public void eachStep_stageLevel_itemsAsParam() throws Exception {
+        // stage-level each: with param: items form
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - each:\n        items:\n          param: SRVC\n          tokenize: \",\"\n        as: svc\n      stages:\n        - stage: \"Deploy ${svc}\"\n          steps:\n            - sh: deploy.sh ${svc}\n");
+        assertTrue(g, g.contains("params.SRVC.tokenize(',').each { svc ->"));
+        assertTrue(g, g.contains("stage(\"Deploy ${svc}\")"));
+    }
+
+    @Test public void eachStep_nullItems_fallsBackToEmptyList() throws Exception {
+        // items: omitted entirely → should fall back to [] without NPE
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            as: x\n            steps:\n              - echo: hi\n");
+        assertTrue(g, g.contains("[].each { x ->"));
+    }
+
+    @Test public void eachStep_stageLevel_nullItems_fallsBackToEmptyList() throws Exception {
+        // stage-level each: with items: omitted → no NPE
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - each:\n        as: svc\n      stages:\n        - stage: \"Deploy ${svc}\"\n          steps:\n            - sh: deploy.sh\n");
+        assertTrue(g, g.contains("[].each { svc ->"));
+    }
+
+    @Test public void eachStep_noAs_defaultsToIt() throws Exception {
+        // as: omitted → default variable is "it"
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: [a, b]\n            steps:\n              - echo: ${it}\n");
+        assertTrue(g, g.contains(".each { it ->"));
+    }
+
+    @Test public void eachStep_emptyList_items() throws Exception {
+        // items: [] empty YAML list → [].each { it -> }
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: []\n            as: x\n            steps:\n              - echo: done\n");
+        assertTrue(g, g.contains("[].each { x ->"));
+    }
+
+    @Test public void eachStep_itemsList_withGString() throws Exception {
+        // list element containing ${...} → double-quoted in Groovy
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: [\"${env.PREFIX}-api\", plain]\n            as: svc\n            steps:\n              - sh: deploy ${svc}\n");
+        assertTrue(g, g.contains("\"${env.PREFIX}-api\""));
+        assertTrue(g, g.contains("'plain'"));
+    }
+
+    @Test public void eachStep_itemsList_withSingleQuote() throws Exception {
+        // list element containing single quote → escaped in single-quoted Groovy string
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: [\"it's\", normal]\n            as: svc\n            steps:\n              - sh: run ${svc}\n");
+        assertTrue(g, g.contains("'it\\'s'"));
+        assertTrue(g, g.contains("'normal'"));
+    }
+
+    @Test public void eachStep_splitWithSingleQuote() throws Exception {
+        // tokenize: delimiter containing single quote → escaped in tokenize output
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              param: X\n              tokenize: \"'\"\n            as: v\n            steps:\n              - sh: run\n");
+        assertTrue(g, g.contains("params.X.tokenize('\\'')")); 
+    }
+    @Test public void eachStep_splitPipeDelimiter_usesTokenize() throws Exception {
+        // | is a Java regex metachar - tokenize('|') treats it as a literal delimiter
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              param: X\n              tokenize: \"|\"\n            as: v\n            steps:\n              - sh: run\n");
+        assertTrue(g, g.contains("params.X.tokenize('|')"));
+    }
+
+    @Test public void eachStep_splitMultipleChars_usesTokenize() throws Exception {
+        // tokenize with multiple chars splits on any of them (a unique tokenize feature over split)
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              param: SERVICES\n              tokenize: \",;\"\n            as: svc\n            steps:\n              - sh: run\n");
+        assertTrue(g, g.contains("params.SERVICES.tokenize(',;')"));
+    }
+    @Test public void eachStep_noSteps_emptyBody() throws Exception {
+        // each: with no steps: inside → loop body is empty, no exception
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items: [a]\n            as: x\n");
+        assertTrue(g, g.contains("['a'].each { x ->"));
+    }
+
+    @Test public void eachStep_stageLevel_withSteps() throws Exception {
+        // stage-level each: can have steps: instead of stages:
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - each:\n        items: [a, b]\n        as: x\n      steps:\n        - sh: run ${x}\n");
+        assertTrue(g, g.contains("['a', 'b'].each { x ->"));
+        assertTrue(g, g.contains("steps {"));
+        assertTrue(g, g.contains("sh \"run ${x}\""));
+    }
+
+    @Test public void eachStep_itemsAsEnvNoSplit() throws Exception {
+        // env: without split → plain env.NAME reference
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              env: TAGS\n            as: tag\n            steps:\n              - echo: ${tag}\n");
+        assertTrue(g, g.contains("env.TAGS.each { tag ->"));
+    }
+
+    @Test public void eachStep_itemsAsExprWithSingleQuotes() throws Exception {
+        // expr: containing single quotes → verbatim Groovy passthrough
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - each:\n            items:\n              expr: \"readFile('services.txt').trim().split('\\\\n')\"\n            as: f\n            steps:\n              - sh: process ${f}\n");
+        assertTrue(g, g.contains("readFile('services.txt').trim().split('\\n').each { f ->"));
     }
 
     @Test public void whileStep() throws Exception {
@@ -280,6 +397,26 @@ public class Phase1RegressionTest {
     @Test public void waitUntilStep() throws Exception {
         String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - waitUntil:\n            condition:\n              sh:\n                script: ./check.sh\n                returnStatus: true\n            initialRecurrencePeriod: 5000\n");
         assertTrue(g, g.contains("waitUntil"));
+    }
+
+    @Test public void waitUntilStep_withQuiet() throws Exception {
+        // GAP-01: quiet: true was silently dropped from the generated waitUntil() call
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - waitUntil:\n            quiet: true\n            initialRecurrencePeriod: 250\n            condition:\n              sh:\n                script: ./check.sh\n                returnStatus: true\n");
+        assertTrue(g, g.contains("waitUntil(quiet: true, initialRecurrencePeriod: 250)"));
+    }
+
+    @Test public void gitStep_stringShorthand() throws Exception {
+        // GAP-12: "git: URL" string shorthand failed to parse (Jackson cannot construct GitStep from String)
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - git: https://github.com/org/repo.git\n");
+        // When only URL is set, visitGit emits object form: git(url: 'URL')
+        assertTrue(g, g.contains("git(url: 'https://github.com/org/repo.git')"));
+    }
+
+    @Test public void gitStep_objectForm() throws Exception {
+        // Object form must still work after the string-shorthand fix
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - git:\n            url: https://github.com/org/repo.git\n            branch: main\n            credentialsId: github-creds\n");
+        assertTrue(g, g.contains("git(url: 'https://github.com/org/repo.git'"));
+        assertTrue(g, g.contains("branch: 'main'"));
     }
 
     // -----------------------------------------------------------------------
@@ -687,6 +824,113 @@ public class Phase1RegressionTest {
         String g1 = groovy(yaml);
         String g2 = groovy(yaml);
         assertEquals(g1, g2);
+    }
+
+    // ========================================================================
+    // Options: advanced pipeline-level options (implemented, previously untested)
+    // ========================================================================
+
+    @Test public void options_skipStagesAfterUnstable() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - skipStagesAfterUnstable: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("skipStagesAfterUnstable()"));
+    }
+
+    @Test public void options_preserveStashes_bare() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - preserveStashes: {}\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("preserveStashes()"));
+    }
+
+    @Test public void options_preserveStashes_withBuildCount() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - preserveStashes:\n        buildCount: 5\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("preserveStashes(buildCount: 5)"));
+    }
+
+    @Test public void options_checkoutToSubdirectory() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - checkoutToSubdirectory: src\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("checkoutToSubdirectory('src')"));
+    }
+
+    @Test public void options_quietPeriod() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - quietPeriod: 30\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("quietPeriod(30)"));
+    }
+
+    @Test public void options_newContainerPerStage() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - newContainerPerStage: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("newContainerPerStage()"));
+    }
+
+    @Test public void options_disableResume() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - disableResume: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("disableResume()"));
+    }
+
+    // ========================================================================
+    // Stage-level options (timeout and retry in stage options block)
+    // ========================================================================
+
+    @Test public void stageOptions_timeout() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Build\n      options:\n        - timeout:\n            time: 15\n            unit: MINUTES\n      steps:\n        - sh: mvn package\n");
+        assertTrue(g, g.contains("options {"));
+        assertTrue(g, g.contains("timeout(time: 15, unit: 'MINUTES')"));
+    }
+
+    @Test public void stageOptions_retry() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Build\n      options:\n        - retry: 3\n      steps:\n        - sh: mvn package\n");
+        assertTrue(g, g.contains("options {"));
+        assertTrue(g, g.contains("retry(3)"));
+    }
+
+    @Test public void stageOptions_skipDefaultCheckout() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Build\n      options:\n        - skipDefaultCheckout: true\n      steps:\n        - sh: mvn package\n");
+        assertTrue(g, g.contains("options {"));
+        assertTrue(g, g.contains("skipDefaultCheckout()"));
+    }
+
+    // ========================================================================
+    // Triggers: advanced types (implemented, previously untested)
+    // ========================================================================
+
+    @Test public void triggers_upstream() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - upstream:\n        upstreamProjects: other-job\n        threshold: SUCCESS\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("upstream(upstreamProjects: 'other-job'"));
+        assertTrue(g, g.contains("threshold: hudson.model.Result.SUCCESS"));
+    }
+
+    @Test public void triggers_parameterizedCron() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - parameterizedCron: 'H 8 * * 1-5 % ENV=prod'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("parameterizedCron('H 8 * * 1-5 % ENV=prod')"));
+    }
+
+    @Test public void triggers_githubPush() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - githubPush: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("githubPush()"));
+    }
+
+    // ========================================================================
+    // GAP-L3: parallelsAlwaysFailFast option
+    // ========================================================================
+
+    @Test public void options_parallelsAlwaysFailFast() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - parallelsAlwaysFailFast: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("parallelsAlwaysFailFast()"));
+    }
+
+    // ========================================================================
+    // GAP-L4: Matrix cell-level when/agent/stages
+    // ========================================================================
+
+    @Test public void matrix_cellLevel_when() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: M\n      matrix:\n        axes:\n          - axis:\n              name: OS\n              values: [linux]\n        when:\n          branch: main\n        stages:\n          - stage: Inner\n            steps:\n              - echo: hi\n");
+        assertTrue(g, g.contains("when {"));
+        assertTrue(g, g.contains("branch 'main'"));
+        assertTrue(g, g.contains("stage('Inner')"));
+    }
+
+    @Test public void matrix_cellLevel_agent() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: M\n      matrix:\n        axes:\n          - axis:\n              name: OS\n              values: [linux]\n        agent:\n          label: my-agent\n        stages:\n          - stage: Inner\n            steps:\n              - echo: hi\n");
+        assertTrue(g, g.contains("agent {"));
+        assertTrue(g, g.contains("label 'my-agent'"));
     }
 
     // -----------------------------------------------------------------------

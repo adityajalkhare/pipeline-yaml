@@ -22,10 +22,10 @@ public class DockerAgent {
     private String registryCredentialsId;
 
     @JsonProperty("alwaysPull")
-    private boolean alwaysPull;
+    private Boolean alwaysPull;
 
     @JsonProperty("reuseNode")
-    private boolean reuseNode;
+    private Boolean reuseNode;
 
     public String getImage() { return image; }
     public void setImage(String image) { this.image = image; }
@@ -42,9 +42,9 @@ public class DockerAgent {
     public String getRegistryCredentialsId() { return registryCredentialsId; }
     public void setRegistryCredentialsId(String registryCredentialsId) { this.registryCredentialsId = registryCredentialsId; }
 
-    public boolean isAlwaysPull() { return alwaysPull; }
-    public void setAlwaysPull(boolean alwaysPull) { this.alwaysPull = alwaysPull; }
+    public Boolean getAlwaysPull() { return alwaysPull; }
+    public void setAlwaysPull(Boolean alwaysPull) { this.alwaysPull = alwaysPull; }
 
-    public boolean isReuseNode() { return reuseNode; }
-    public void setReuseNode(boolean reuseNode) { this.reuseNode = reuseNode; }
+    public Boolean getReuseNode() { return reuseNode; }
+    public void setReuseNode(Boolean reuseNode) { this.reuseNode = reuseNode; }
 }

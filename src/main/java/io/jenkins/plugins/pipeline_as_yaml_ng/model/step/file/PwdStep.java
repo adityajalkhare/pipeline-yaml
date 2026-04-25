@@ -18,10 +18,10 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.StepVisitor;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PwdStep extends Step {
-    @JsonProperty("tmp") private boolean tmp;
+    @JsonProperty("tmp") private Boolean tmp;
 
-    public boolean isTmp() { return tmp; }
-    public void setTmp(boolean tmp) { this.tmp = tmp; }
+    public Boolean getTmp() { return tmp; }
+    public void setTmp(Boolean tmp) { this.tmp = tmp; }
 
     @Override public void accept(StepVisitor visitor) { visitor.visitPwd(this); }
 }

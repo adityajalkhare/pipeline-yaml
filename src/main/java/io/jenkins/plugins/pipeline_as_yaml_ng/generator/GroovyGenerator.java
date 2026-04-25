@@ -13,7 +13,6 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.BuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.CopyArtifactsStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.build.WaitForBuildStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.EachStep;
-import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.ForEachStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.IfStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.SwitchStep;
 import io.jenkins.plugins.pipeline_as_yaml_ng.model.step.control.TryCatchStep;
@@ -47,6 +46,8 @@ import io.jenkins.plugins.pipeline_as_yaml_ng.model.when.WhenCondition;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -172,8 +173,8 @@ public class GroovyGenerator implements StepVisitor {
                 if (docker.getArgs() != null) out.line("args '" + escape(docker.getArgs()) + "'");
                 if (docker.getRegistryUrl() != null) out.line("registryUrl '" + escape(docker.getRegistryUrl()) + "'");
                 if (docker.getRegistryCredentialsId() != null) out.line("registryCredentialsId '" + escape(docker.getRegistryCredentialsId()) + "'");
-                if (docker.isAlwaysPull()) out.line("alwaysPull true");
-                if (docker.isReuseNode()) out.line("reuseNode true");
+                if (docker.getAlwaysPull() != null) out.line("alwaysPull " + docker.getAlwaysPull());
+                if (docker.getReuseNode() != null) out.line("reuseNode " + docker.getReuseNode());
                 out.closeBlock();
                 out.closeBlock();
             }
@@ -199,9 +200,13 @@ public class GroovyGenerator implements StepVisitor {
                 if (k8s.getNamespace() != null) out.line("namespace '" + escape(k8s.getNamespace()) + "'");
                 if (k8s.getCloud() != null) out.line("cloud '" + escape(k8s.getCloud()) + "'");
                 if (k8s.getYaml() != null) {
+                    String yamlContent = k8s.getYaml();
+                    // Strip trailing newline added by YAML block scalars
+                    while (yamlContent.endsWith("\n")) yamlContent = yamlContent.substring(0, yamlContent.length() - 1);
                     out.line("yaml '''");
-                    out.raw(k8s.getYaml());
-                    out.line("'''");
+                    // heredoc content and closing delimiter must be at column 0
+                    out.rawAtColumn0(yamlContent);
+                    out.rawAtColumn0("'''");
                 }
                 out.closeBlock();
                 out.closeBlock();
@@ -263,6 +268,7 @@ public class GroovyGenerator implements StepVisitor {
             }
             case NEW_CONTAINER_PER_STAGE -> out.line("newContainerPerStage()");
             case DISABLE_RESUME -> out.line("disableResume()");
+            case PARALLELS_ALWAYS_FAIL_FAST -> out.line("parallelsAlwaysFailFast()");
             default -> { } // unknown option - skip
         }
     }
@@ -384,7 +390,6 @@ public class GroovyGenerator implements StepVisitor {
             String name = helper.get("name") != null ? helper.get("name").toString() : null;
             String body = helper.get("body") != null ? helper.get("body").toString() : "";
             if (name == null) continue;
-            // Optional params list: [{name: x, type: String}, ...]
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> params =
                     helper.get("params") instanceof List ? (List<Map<String, Object>>) helper.get("params") : null;
@@ -401,6 +406,8 @@ public class GroovyGenerator implements StepVisitor {
             if (nonCps) out.line("@NonCPS");
             out.line(sig.toString());
             out.indent();
+            // Strip trailing newline added by YAML block scalars
+            while (body.endsWith("\n")) body = body.substring(0, body.length() - 1);
             for (String line : body.split("\n", -1)) {
                 out.line(line);
             }
@@ -549,7 +556,26 @@ public class GroovyGenerator implements StepVisitor {
     }
 
     private void writeStage(Stage stage) {
-        out.openBlock("stage('" + escape(stage.getName()) + "')");
+        // each: generates a .each {} loop wrapping contained stages/steps
+        if (stage.getEach() != null) {
+            Stage.EachDirective each = stage.getEach();
+            String asVar = each.getAs() != null ? each.getAs() : "it";
+            String itemsExpr = each.getItems() != null ? each.getItems().toGroovy() : "[]";
+            out.line(itemsExpr + ".each { " + asVar + " ->");
+            out.indent();
+            if (stage.getStages() != null && !stage.getStages().isEmpty()) {
+                for (Stage s : stage.getStages()) writeStage(s);
+            } else if (stage.getSteps() != null && !stage.getSteps().isEmpty()) {
+                out.openBlock("steps");
+                for (Step step : stage.getSteps()) step.accept(this);
+                out.closeBlock();
+            }
+            out.dedent();
+            out.line("}");
+            return;
+        }
+
+        out.openBlock("stage(" + quoteValue(stage.getName()) + ")");
 
         if (stage.getAgent() != null) {
             writeAgent(stage.getAgent());
@@ -575,17 +601,22 @@ public class GroovyGenerator implements StepVisitor {
             writeOptionsList(stage.getOptions());
         }
 
+        boolean hasSteps = stage.getSteps() != null && !stage.getSteps().isEmpty();
         if (stage.getMatrix() != null) {
             writeMatrix(stage.getMatrix());
+            // steps can coexist with matrix (e.g. matrix builds with shared steps)
         } else if (stage.getParallel() != null && !stage.getParallel().isEmpty()) {
             out.openBlock("parallel");
             for (Stage parallel : stage.getParallel()) {
                 writeStage(parallel);
             }
             out.closeBlock();
+            hasSteps = false;
         } else if (stage.getStages() != null && !stage.getStages().isEmpty()) {
             writeStages(stage.getStages());
-        } else if (stage.getSteps() != null && !stage.getSteps().isEmpty()) {
+            hasSteps = false;
+        }
+        if (hasSteps) {
             out.openBlock("steps");
             for (Step step : stage.getSteps()) {
                 step.accept(this);
@@ -681,6 +712,10 @@ public class GroovyGenerator implements StepVisitor {
             }
             out.closeBlock();
         }
+        // Cell-level directives (GAP-L4 fix)
+        if (matrix.getWhen() != null) writeWhen(matrix.getWhen());
+        if (matrix.getAgent() != null) writeAgent(matrix.getAgent());
+        if (matrix.getStages() != null && !matrix.getStages().isEmpty()) writeStages(matrix.getStages());
         out.closeBlock();
     }
 
@@ -760,13 +795,13 @@ public class GroovyGenerator implements StepVisitor {
     private void writePost(Post post) {
         out.openBlock("post");
         writePostSection("always", post.getAlways());
+        writePostSection("success", post.getSuccess());
+        writePostSection("failure", post.getFailure());
+        writePostSection("unstable", post.getUnstable());
         writePostSection("changed", post.getChanged());
         writePostSection("fixed", post.getFixed());
         writePostSection("regression", post.getRegression());
         writePostSection("aborted", post.getAborted());
-        writePostSection("failure", post.getFailure());
-        writePostSection("success", post.getSuccess());
-        writePostSection("unstable", post.getUnstable());
         writePostSection("unsuccessful", post.getUnsuccessful());
         writePostSection("cleanup", post.getCleanup());
         out.closeBlock();
@@ -822,7 +857,7 @@ public class GroovyGenerator implements StepVisitor {
             if (step.isReturnStdout()) sb.append(", returnStdout: true");
             if (step.isReturnStatus()) sb.append(", returnStatus: true");
             sb.append(")");
-            emitStep(step, sb.toString(), step.isReturnStdout());
+            emitStep(step, sb.toString(), false); // bat does not auto-trim output
         }
     }
 
@@ -850,10 +885,11 @@ public class GroovyGenerator implements StepVisitor {
     public void visitArchiveArtifacts(ArchiveArtifactsStep step) {
         StringBuilder sb = new StringBuilder("archiveArtifacts(");
         sb.append("artifacts: '").append(escape(step.getArtifacts())).append("'");
-        if (step.isFingerprint()) sb.append(", fingerprint: true");
-        if (step.isAllowEmptyArchive()) sb.append(", allowEmptyArchive: true");
-        if (step.isOnlyIfSuccessful()) sb.append(", onlyIfSuccessful: true");
+        if (step.getFingerprint() != null) sb.append(", fingerprint: " + step.getFingerprint());
+        if (step.getAllowEmptyArchive() != null) sb.append(", allowEmptyArchive: " + step.getAllowEmptyArchive());
+        if (step.getOnlyIfSuccessful() != null) sb.append(", onlyIfSuccessful: " + step.getOnlyIfSuccessful());
         if (step.getExcludes() != null) sb.append(", excludes: '").append(escape(step.getExcludes())).append("'");
+        if (step.getCaseSensitive() != null) sb.append(", caseSensitive: " + step.getCaseSensitive());
         sb.append(")");
         out.line(sb.toString());
     }
@@ -862,10 +898,10 @@ public class GroovyGenerator implements StepVisitor {
     public void visitJunit(JunitStep step) {
         StringBuilder sb = new StringBuilder("junit(");
         sb.append("testResults: '").append(escape(step.getTestResults())).append("'");
-        if (step.isAllowEmptyResults()) sb.append(", allowEmptyResults: true");
+        if (step.getAllowEmptyResults() != null) sb.append(", allowEmptyResults: " + step.getAllowEmptyResults());
         if (step.getChecksName() != null) sb.append(", checksName: '").append(escape(step.getChecksName())).append("'");
-        if (step.isKeepLongStdio()) sb.append(", keepLongStdio: true");
-        if (step.isSkipPublishingChecks()) sb.append(", skipPublishingChecks: true");
+        if (step.getKeepLongStdio() != null) sb.append(", keepLongStdio: " + step.getKeepLongStdio());
+        if (step.getSkipPublishingChecks() != null) sb.append(", skipPublishingChecks: " + step.getSkipPublishingChecks());
         sb.append(")");
         out.line(sb.toString());
     }
@@ -876,7 +912,8 @@ public class GroovyGenerator implements StepVisitor {
         sb.append("name: '").append(escape(step.getName())).append("'");
         if (step.getIncludes() != null) sb.append(", includes: '").append(escape(step.getIncludes())).append("'");
         if (step.getExcludes() != null) sb.append(", excludes: '").append(escape(step.getExcludes())).append("'");
-        if (step.isAllowEmpty()) sb.append(", allowEmpty: true");
+        if (step.getAllowEmpty() != null) sb.append(", allowEmpty: " + step.getAllowEmpty());
+        if (step.getUseDefaultExcludes() != null) sb.append(", useDefaultExcludes: " + step.getUseDefaultExcludes());
         sb.append(")");
         out.line(sb.toString());
     }
@@ -916,6 +953,16 @@ public class GroovyGenerator implements StepVisitor {
                         if (b.getPassphraseVariable() != null) bindings.append(", passphraseVariable: '").append(escape(b.getPassphraseVariable())).append("'");
                         bindings.append(")");
                     }
+                    case CERTIFICATE -> {
+                        bindings.append("certificate(credentialsId: '").append(escape(b.getCredentialsId())).append("'");
+                        if (b.getKeystoreVariable() != null) bindings.append(", keystoreVariable: '").append(escape(b.getKeystoreVariable())).append("'");
+                        if (b.getAliasVariable() != null) bindings.append(", aliasVariable: '").append(escape(b.getAliasVariable())).append("'");
+                        if (b.getPasswordVariable() != null) bindings.append(", passwordVariable: '").append(escape(b.getPasswordVariable())).append("'");
+                        bindings.append(")");
+                    }
+                    case USERNAME_COLON_PASSWORD ->
+                        bindings.append("usernameColonPassword(credentialsId: '").append(escape(b.getCredentialsId()))
+                            .append("', variable: '").append(escape(b.getVariable())).append("')");
                     default ->
                         bindings.append("string(variable: '").append(escape(b.getVariable()))
                             .append("', credentialsId: '").append(escape(b.getCredentialsId())).append("')");
@@ -936,8 +983,10 @@ public class GroovyGenerator implements StepVisitor {
     public void visitScript(ScriptStep step) {
         out.openBlock("script");
         if (step.getBody() != null) {
-            // Each line of the body is indented one level inside the script block
-            for (String line : step.getBody().split("\n", -1)) {
+            String body = step.getBody();
+            // Strip trailing newline added by YAML block scalars
+            while (body.endsWith("\n")) body = body.substring(0, body.length() - 1);
+            for (String line : body.split("\n", -1)) {
                 out.line(line);
             }
         }
@@ -965,7 +1014,7 @@ public class GroovyGenerator implements StepVisitor {
             if (step.isReturnStatus()) sb.append(", returnStatus: true");
             if (step.getLabel() != null) sb.append(", label: '").append(escape(step.getLabel())).append("'");
             sb.append(")");
-            emitStep(step, sb.toString(), step.isReturnStdout());
+            emitStep(step, sb.toString(), false); // powershell does not auto-trim output
         }
     }
 
@@ -1081,8 +1130,10 @@ public class GroovyGenerator implements StepVisitor {
 
     @Override
     public void visitGit(GitStep step) {
-        if (step.getBranch() == null && step.getCredentialsId() == null) {
-            out.line("git '" + escape(step.getUrl()) + "'");
+        if (step.getBranch() == null && step.getCredentialsId() == null
+                && step.getChangelog() == null && step.getPoll() == null) {
+            // Always use object form; shorthand `git 'URL'` is not representable in YAML
+            out.line("git(url: '" + escape(step.getUrl()) + "')");
         } else {
             StringBuilder sb = new StringBuilder("git(url: '").append(escape(step.getUrl())).append("'");
             if (step.getBranch() != null) sb.append(", branch: '").append(escape(step.getBranch())).append("'");
@@ -1107,7 +1158,7 @@ public class GroovyGenerator implements StepVisitor {
     @Override
     public void visitWriteFile(WriteFileStep step) {
         StringBuilder sb = new StringBuilder("writeFile(file: '").append(escape(step.getFile()))
-            .append("', text: '").append(escape(step.getText())).append("'");
+            .append("', text: ").append(quoteValue(step.getText()));
         if (step.getEncoding() != null) sb.append(", encoding: '").append(escape(step.getEncoding())).append("'");
         sb.append(")");
         out.line(sb.toString());
@@ -1157,7 +1208,7 @@ public class GroovyGenerator implements StepVisitor {
     public void visitReadProperties(ReadPropertiesStep step) {
         StringBuilder sb = new StringBuilder("readProperties(");
         if (step.getFile() != null) sb.append("file: '").append(escape(step.getFile())).append("'");
-        else if (step.getText() != null) sb.append("text: '").append(escape(step.getText())).append("'");
+        else if (step.getText() != null) sb.append("text: ").append(quoteValue(step.getText()));
         sb.append(")");
         emitStep(step, sb.toString());
     }
@@ -1169,8 +1220,8 @@ public class GroovyGenerator implements StepVisitor {
         StringBuilder sb = new StringBuilder("mail(");
         boolean first = true;
         if (step.getTo() != null) { sb.append("to: '").append(escape(step.getTo())).append("'"); first = false; }
-        if (step.getSubject() != null) { if (!first) sb.append(", "); sb.append("subject: '").append(escape(step.getSubject())).append("'"); first = false; }
-        if (step.getBody() != null) { if (!first) sb.append(", "); sb.append("body: '").append(escape(step.getBody())).append("'"); first = false; }
+        if (step.getSubject() != null) { if (!first) sb.append(", "); sb.append("subject: ").append(quoteValue(step.getSubject())); first = false; }
+        if (step.getBody() != null) { if (!first) sb.append(", "); sb.append("body: ").append(quoteValue(step.getBody())); first = false; }
         if (step.getCc() != null) { if (!first) sb.append(", "); sb.append("cc: '").append(escape(step.getCc())).append("'"); first = false; }
         if (step.getBcc() != null) { if (!first) sb.append(", "); sb.append("bcc: '").append(escape(step.getBcc())).append("'"); first = false; }
         if (step.getFrom() != null) { if (!first) sb.append(", "); sb.append("from: '").append(escape(step.getFrom())).append("'"); first = false; }
@@ -1184,8 +1235,8 @@ public class GroovyGenerator implements StepVisitor {
         StringBuilder sb = new StringBuilder("emailext(");
         boolean first = true;
         if (step.getTo() != null) { sb.append("to: '").append(escape(step.getTo())).append("'"); first = false; }
-        if (step.getSubject() != null) { if (!first) sb.append(", "); sb.append("subject: '").append(escape(step.getSubject())).append("'"); first = false; }
-        if (step.getBody() != null) { if (!first) sb.append(", "); sb.append("body: '").append(escape(step.getBody())).append("'"); first = false; }
+        if (step.getSubject() != null) { if (!first) sb.append(", "); sb.append("subject: ").append(quoteValue(step.getSubject())); first = false; }
+        if (step.getBody() != null) { if (!first) sb.append(", "); sb.append("body: ").append(quoteValue(step.getBody())); first = false; }
         if (step.getAttachLog() != null) { if (!first) sb.append(", "); sb.append("attachLog: ").append(step.getAttachLog()); first = false; }
         if (step.getMimeType() != null) { if (!first) sb.append(", "); sb.append("mimeType: '").append(escape(step.getMimeType())).append("'"); }
         sb.append(")");
@@ -1196,7 +1247,7 @@ public class GroovyGenerator implements StepVisitor {
     public void visitSlackSend(SlackSendStep step) {
         StringBuilder sb = new StringBuilder("slackSend(");
         boolean first = true;
-        if (step.getMessage() != null) { sb.append("message: '").append(escape(step.getMessage())).append("'"); first = false; }
+        if (step.getMessage() != null) { sb.append("message: ").append(quoteValue(step.getMessage())); first = false; }
         if (step.getChannel() != null) { if (!first) sb.append(", "); sb.append("channel: '").append(escape(step.getChannel())).append("'"); first = false; }
         if (step.getColor() != null) { if (!first) sb.append(", "); sb.append("color: '").append(escape(step.getColor())).append("'"); first = false; }
         if (step.getTokenCredentialId() != null) { if (!first) sb.append(", "); sb.append("tokenCredentialId: '").append(escape(step.getTokenCredentialId())).append("'"); }
@@ -1208,14 +1259,21 @@ public class GroovyGenerator implements StepVisitor {
 
     @Override
     public void visitPublishHTML(PublishHTMLStep step) {
+        Map<String, Object> target = step.getTarget();
+        if (target == null || target.isEmpty()) {
+            out.line("publishHTML(target: [:])");
+            return;
+        }
         out.line("publishHTML(target: [");
         out.indent();
-        if (step.getAllowMissing() != null) out.line("allowMissing: " + step.getAllowMissing() + ",");
-        if (step.getAlwaysLinkToLastBuild() != null) out.line("alwaysLinkToLastBuild: " + step.getAlwaysLinkToLastBuild() + ",");
-        if (step.getKeepAll() != null) out.line("keepAll: " + step.getKeepAll() + ",");
-        if (step.getReportDir() != null) out.line("reportDir: '" + escape(step.getReportDir()) + "',");
-        if (step.getReportFiles() != null) out.line("reportFiles: '" + escape(step.getReportFiles()) + "',");
-        if (step.getReportName() != null) out.line("reportName: '" + escape(step.getReportName()) + "'");
+        var sorted = new java.util.TreeMap<>(target);
+        List<String> entries = new java.util.ArrayList<>();
+        for (var e : sorted.entrySet()) {
+            entries.add(e.getKey() + ": " + groovyValue(e.getValue()));
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            out.line(entries.get(i) + (i < entries.size() - 1 ? "," : ""));
+        }
         out.dedent();
         out.line("])");
     }
@@ -1252,13 +1310,24 @@ public class GroovyGenerator implements StepVisitor {
         StringBuilder sb = new StringBuilder("build(job: '").append(escape(step.getJob())).append("'");
         if (step.getWait() != null) sb.append(", wait: ").append(step.getWait());
         if (step.getPropagate() != null) sb.append(", propagate: ").append(step.getPropagate());
+        if (step.getQuietPeriod() != null) sb.append(", quietPeriod: ").append(step.getQuietPeriod());
         if (step.getParameters() != null && !step.getParameters().isEmpty()) {
             sb.append(", parameters: [");
             boolean first = true;
             for (Map<String, Object> param : step.getParameters()) {
                 if (!first) sb.append(", ");
                 first = false;
-                new TreeMap<>(param).forEach((k, v) -> sb.append(k).append("('").append(escape(v.toString())).append("')"));
+                new TreeMap<>(param).forEach((k, v) -> {
+                    sb.append(k).append("(");
+                    if (v instanceof Map<?, ?> namedArgs) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> args = (Map<String, Object>) namedArgs;
+                        sb.append(mapToGroovyParams(args));
+                    } else {
+                        sb.append(groovyValue(v));
+                    }
+                    sb.append(")");
+                });
             }
             sb.append("]");
         }
@@ -1355,18 +1424,6 @@ public class GroovyGenerator implements StepVisitor {
     }
 
     @Override
-    public void visitForEach(ForEachStep step) {
-        String var = step.getVariable() != null ? step.getVariable() : "it";
-        out.line(step.getItems() + ".each { " + var + " ->");
-        out.indent();
-        if (step.getSteps() != null) {
-            for (Step s : step.getSteps()) s.accept(this);
-        }
-        out.dedent();
-        out.line("}");
-    }
-
-    @Override
     public void visitTryCatch(TryCatchStep step) {
         out.line("try {");
         out.indent();
@@ -1376,7 +1433,11 @@ public class GroovyGenerator implements StepVisitor {
         out.dedent();
         if (step.getCatchClause() != null) {
             String var = step.getCatchClause().getVariable() != null ? step.getCatchClause().getVariable() : "err";
-            out.line("} catch (" + var + ") {");
+            String type = step.getCatchClause().getExceptionType();
+            // Emit typed catch when a type is specified: } catch (IOException e) {
+            // Otherwise emit bare catch compatible with Jenkins pipeline: } catch (err) {
+            String catchArg = (type != null && !type.isBlank()) ? type + " " + var : var;
+            out.line("} catch (" + catchArg + ") {");
             out.indent();
             if (step.getCatchClause().getSteps() != null) {
                 for (Step s : step.getCatchClause().getSteps()) s.accept(this);
@@ -1395,7 +1456,18 @@ public class GroovyGenerator implements StepVisitor {
     @Override
     public void visitWaitUntil(WaitUntilStep step) {
         StringBuilder sb = new StringBuilder("waitUntil(");
-        if (step.getInitialRecurrencePeriod() != null) sb.append("initialRecurrencePeriod: ").append(step.getInitialRecurrencePeriod());
+        boolean hasArg = false;
+        if (Boolean.TRUE.equals(step.getQuiet())) {
+            sb.append("quiet: true");
+            hasArg = true;
+        } else if (step.getQuiet() != null) {
+            sb.append("quiet: false");
+            hasArg = true;
+        }
+        if (step.getInitialRecurrencePeriod() != null) {
+            if (hasArg) sb.append(", ");
+            sb.append("initialRecurrencePeriod: ").append(step.getInitialRecurrencePeriod());
+        }
         sb.append(")");
         out.openBlock(sb.toString());
         if (step.getCondition() != null) {
@@ -1418,16 +1490,18 @@ public class GroovyGenerator implements StepVisitor {
     @Override
     public void visitSwitch(SwitchStep step) {
         out.line("switch (" + step.getOn() + ") {");
-        out.indent();
+        // Case labels at the same indent level as the switch statement (Groovy convention)
         if (step.getCases() != null) {
             for (SwitchStep.CaseClause clause : step.getCases()) {
                 out.line("case '" + escape(clause.getValue()) + "':");
-                out.indent();
-                if (clause.getSteps() != null) {
+                boolean hasSteps = clause.getSteps() != null && !clause.getSteps().isEmpty();
+                if (hasSteps) {
+                    out.indent();
                     for (Step s : clause.getSteps()) s.accept(this);
+                    out.line("continue".equals(clause.getTerminator()) ? "continue" : "break");
+                    out.dedent();
                 }
-                out.line("break");
-                out.dedent();
+                // No steps = fall-through label: next case follows immediately, no terminator.
             }
         }
         if (step.getDefaultSteps() != null && !step.getDefaultSteps().isEmpty()) {
@@ -1436,7 +1510,6 @@ public class GroovyGenerator implements StepVisitor {
             for (Step s : step.getDefaultSteps()) s.accept(this);
             out.dedent();
         }
-        out.dedent();
         out.line("}");
     }
 
@@ -1474,7 +1547,7 @@ public class GroovyGenerator implements StepVisitor {
 
     @Override
     public void visitPwd(PwdStep step) {
-        String expr = step.isTmp() ? "pwd(tmp: true)" : "pwd()";
+        String expr = Boolean.TRUE.equals(step.getTmp()) ? "pwd(tmp: true)" : (step.getTmp() != null ? "pwd(tmp: false)" : "pwd()");
         emitStep(step, expr);
     }
 
@@ -1520,8 +1593,8 @@ public class GroovyGenerator implements StepVisitor {
         if (step.getZipFile() != null) sb.append("zipFile: '").append(escape(step.getZipFile())).append("'");
         if (step.getGlob() != null) sb.append(", glob: '").append(escape(step.getGlob())).append("'");
         if (step.getDir() != null) sb.append(", dir: '").append(escape(step.getDir())).append("'");
-        if (step.isArchive()) sb.append(", archive: true");
-        if (step.isOverwrite()) sb.append(", overwrite: true");
+        if (step.getArchive() != null) sb.append(", archive: " + step.getArchive());
+        if (step.getOverwrite() != null) sb.append(", overwrite: " + step.getOverwrite());
         sb.append(")");
         out.line(sb.toString());
     }
@@ -1532,8 +1605,8 @@ public class GroovyGenerator implements StepVisitor {
         if (step.getZipFile() != null) sb.append("zipFile: '").append(escape(step.getZipFile())).append("'");
         if (step.getDir() != null) sb.append(", dir: '").append(escape(step.getDir())).append("'");
         if (step.getGlob() != null) sb.append(", glob: '").append(escape(step.getGlob())).append("'");
-        if (step.isRead()) sb.append(", read: true");
-        if (step.isQuiet()) sb.append(", quiet: true");
+        if (step.getRead() != null) sb.append(", read: " + step.getRead());
+        if (step.getQuiet() != null) sb.append(", quiet: " + step.getQuiet());
         sb.append(")");
         emitStep(step, sb.toString());
     }
@@ -1544,9 +1617,9 @@ public class GroovyGenerator implements StepVisitor {
         if (step.getFile() != null) sb.append("file: '").append(escape(step.getFile())).append("'");
         if (step.getGlob() != null) sb.append(", glob: '").append(escape(step.getGlob())).append("'");
         if (step.getDir() != null) sb.append(", dir: '").append(escape(step.getDir())).append("'");
-        if (step.isArchive()) sb.append(", archive: true");
-        if (step.isCompress()) sb.append(", compress: true");
-        if (step.isOverwrite()) sb.append(", overwrite: true");
+        if (step.getCompress() != null) sb.append(", compress: " + step.getCompress());
+        if (step.getArchive() != null) sb.append(", archive: " + step.getArchive());
+        if (step.getOverwrite() != null) sb.append(", overwrite: " + step.getOverwrite());
         if (step.getExcludes() != null) sb.append(", excludes: '").append(escape(step.getExcludes())).append("'");
         sb.append(")");
         out.line(sb.toString());
@@ -1558,8 +1631,8 @@ public class GroovyGenerator implements StepVisitor {
         if (step.getFile() != null) sb.append("file: '").append(escape(step.getFile())).append("'");
         if (step.getDir() != null) sb.append(", dir: '").append(escape(step.getDir())).append("'");
         if (step.getGlob() != null) sb.append(", glob: '").append(escape(step.getGlob())).append("'");
-        if (step.isRead()) sb.append(", read: true");
-        if (step.isQuiet()) sb.append(", quiet: true");
+        if (step.getRead() != null) sb.append(", read: " + step.getRead());
+        if (step.getQuiet() != null) sb.append(", quiet: " + step.getQuiet());
         sb.append(")");
         emitStep(step, sb.toString());
     }
@@ -1614,11 +1687,11 @@ public class GroovyGenerator implements StepVisitor {
         StringBuilder sb = new StringBuilder("googlechatnotification(");
         if (step.getUrl() != null) sb.append("url: '").append(escape(step.getUrl())).append("'");
         if (step.getMessage() != null) sb.append(", message: '").append(escape(step.getMessage())).append("'");
-        if (Boolean.TRUE.equals(step.getNotifySuccess())) sb.append(", notifySuccess: true");
-        if (Boolean.TRUE.equals(step.getNotifyFailure())) sb.append(", notifyFailure: true");
-        if (Boolean.TRUE.equals(step.getNotifyUnstable())) sb.append(", notifyUnstable: true");
-        if (Boolean.TRUE.equals(step.getNotifyAborted())) sb.append(", notifyAborted: true");
-        if (Boolean.TRUE.equals(step.getNotifyBackToNormal())) sb.append(", notifyBackToNormal: true");
+        if (step.getNotifySuccess() != null) sb.append(", notifySuccess: " + step.getNotifySuccess());
+        if (step.getNotifyFailure() != null) sb.append(", notifyFailure: " + step.getNotifyFailure());
+        if (step.getNotifyUnstable() != null) sb.append(", notifyUnstable: " + step.getNotifyUnstable());
+        if (step.getNotifyAborted() != null) sb.append(", notifyAborted: " + step.getNotifyAborted());
+        if (step.getNotifyBackToNormal() != null) sb.append(", notifyBackToNormal: " + step.getNotifyBackToNormal());
         sb.append(")");
         out.line(sb.toString());
     }
@@ -1641,7 +1714,7 @@ public class GroovyGenerator implements StepVisitor {
         if (step.getTools() != null) sb.append("tools: ").append(step.getTools());
         if (step.getQualityGates() != null) sb.append(", qualityGates: ").append(step.getQualityGates());
         if (step.getSourceCodeRetention() != null) sb.append(", sourceCodeRetention: '").append(escape(step.getSourceCodeRetention())).append("'");
-        if (Boolean.TRUE.equals(step.getSkipPublishingChecks())) sb.append(", skipPublishingChecks: true");
+        if (step.getSkipPublishingChecks() != null) sb.append(", skipPublishingChecks: " + step.getSkipPublishingChecks());
         if (step.getChecksName() != null) sb.append(", checksName: '").append(escape(step.getChecksName())).append("'");
         sb.append(")");
         out.line(sb.toString());
@@ -1673,14 +1746,14 @@ public class GroovyGenerator implements StepVisitor {
     @Override
     public void visitBuildName(BuildNameStep step) {
         if (step.getName() != null) {
-            out.line("buildName '" + escape(step.getName()) + "'");
+            out.line("buildName " + quoteValue(step.getName()));
         }
     }
 
     @Override
     public void visitBuildDescription(BuildDescriptionStep step) {
         if (step.getDescription() != null) {
-            out.line("buildDescription '" + escape(step.getDescription()) + "'");
+            out.line("buildDescription " + quoteValue(step.getDescription()));
         }
     }
 
@@ -1704,7 +1777,7 @@ public class GroovyGenerator implements StepVisitor {
             }
             sb.append("]");
         }
-        if (Boolean.TRUE.equals(step.getIgnoreMissing())) sb.append(", ignoreMissing: true");
+        if (step.getIgnoreMissing() != null) sb.append(", ignoreMissing: " + step.getIgnoreMissing());
         sb.append(")");
         emitWrapperBlock(sb.toString(), step.getSteps());
     }
@@ -1719,7 +1792,7 @@ public class GroovyGenerator implements StepVisitor {
                 sb.append("configFile(fileId: '").append(escape(cf.getFileId())).append("'");
                 if (cf.getTargetLocation() != null) sb.append(", targetLocation: '").append(escape(cf.getTargetLocation())).append("'");
                 if (cf.getVariable() != null) sb.append(", variable: '").append(escape(cf.getVariable())).append("'");
-                if (Boolean.TRUE.equals(cf.getReplaceTokens())) sb.append(", replaceTokens: true");
+                if (cf.getReplaceTokens() != null) sb.append(", replaceTokens: " + cf.getReplaceTokens());
                 sb.append(")");
             }
         }
@@ -1827,8 +1900,9 @@ public class GroovyGenerator implements StepVisitor {
 
     @Override
     public void visitEach(EachStep step) {
-        String var = step.getVar() != null ? step.getVar() : "it";
-        out.line(step.getIn() + ".each { " + var + " ->");
+        String as = step.getAs() != null ? step.getAs() : "it";
+        String items = step.getItems() != null ? step.getItems().toGroovy() : "[]";
+        out.line(items + ".each { " + as + " ->");
         out.indent();
         if (step.getSteps() != null) {
             for (Step s : step.getSteps()) s.accept(this);
@@ -1877,10 +1951,12 @@ public class GroovyGenerator implements StepVisitor {
 
     /**
      * Escapes double quotes for Groovy GString literals.
+     * Also encodes actual newlines as {@code \n} so the output stays on one line.
      */
     private String escapeDouble(String value) {
         if (value == null) return "";
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "");
     }
 
     /**
@@ -1892,14 +1968,17 @@ public class GroovyGenerator implements StepVisitor {
     }
 
     /**
-     * Quotes a value as a Groovy string literal. Uses double quotes when the
-     * value contains {@code ${...}} so Groovy interpolates params/env at runtime.
-     * Uses single quotes otherwise.
+     * Quotes a value as a Groovy string literal.
+     * Uses double quotes when the value contains {@code ${...}} (GString interpolation needed)
+     * or when the value contains single quotes (avoids escaped \'... in output).
+     * Uses single quotes otherwise. Actual newlines are encoded as {@code \n}.
      */
     private String quoteValue(String value) {
         if (value == null) return "''";
-        if (needsGString(value)) return "\"" + escapeDouble(value) + "\"";
-        return "'" + escape(value) + "'";
+        if (needsGString(value) || value.contains("'")) return "\"" + escapeDouble(value) + "\"";
+        // Encode actual newlines as \n for single-quoted strings
+        String safe = escape(value).replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "");
+        return "'" + safe + "'";
     }
 
     /**
@@ -1935,7 +2014,7 @@ public class GroovyGenerator implements StepVisitor {
         if (escaped.endsWith("\n")) {
             escaped = escaped.substring(0, escaped.length() - 1);
         }
-        out.line(stepName + " " + quote + "\\");
+        out.line(stepName + " " + quote);
         out.indent();
         for (String line : escaped.split("\n", -1)) {
             out.line(line);
@@ -1999,7 +2078,7 @@ public class GroovyGenerator implements StepVisitor {
             if (!first) sb.append(", ");
             first = false;
             String key = e.getKey();
-            // Keys starting with $ need quoting
+            // Quote keys that start with $ or contain non-identifier characters
             if (key.startsWith("$") || key.contains("-")) {
                 sb.append("'").append(escape(key)).append("'");
             } else {
@@ -2024,7 +2103,7 @@ public class GroovyGenerator implements StepVisitor {
     }
 
     private String optionalParam(String key, String value) {
-        if (value == null || value.isEmpty()) return "";
+        if (value == null) return "";
         return ", " + key + ": '" + escape(value) + "'";
     }
 

@@ -148,6 +148,11 @@ public class Phase1IntegrationTest {
         assertTrue(g, g.contains("beforeAgent true"));
     }
 
+    @Test public void when_beforeInput() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        beforeInput: true\n        branch: main\n      steps:\n        - echo: hi\n");
+        assertTrue(g, g.contains("beforeInput true"));
+    }
+
     // ========================================================================
     // Step 8: POST CONDITIONS
     // ========================================================================
@@ -277,6 +282,23 @@ public class Phase1IntegrationTest {
         assertTrue(g, g.contains("configFileProvider("));
     }
 
+    @Test public void withCredentials_certificate() throws Exception {
+        // GAP-04: certificate binding type was falling through to string() default
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - certificate:\n                  credentialsId: my-cert\n                  keystoreVariable: KEYSTORE\n                  aliasVariable: ALIAS\n                  passwordVariable: PASSWORD\n            steps:\n              - sh: use-cert.sh\n");
+        assertTrue(g, g.contains("certificate(credentialsId: 'my-cert'"));
+        assertTrue(g, g.contains("keystoreVariable: 'KEYSTORE'"));
+        assertTrue(g, g.contains("aliasVariable: 'ALIAS'"));
+        assertTrue(g, g.contains("passwordVariable: 'PASSWORD'"));
+        assertFalse("Must not fall through to string()", g.contains("string(variable:"));
+    }
+
+    @Test public void withCredentials_usernameColonPassword() throws Exception {
+        // GAP-04: usernameColonPassword binding type was falling through to string() default
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - usernameColonPassword:\n                  credentialsId: my-creds\n                  variable: USER_PASS\n            steps:\n              - sh: curl-with-creds.sh\n");
+        assertTrue(g, g.contains("usernameColonPassword(credentialsId: 'my-creds', variable: 'USER_PASS')"));
+        assertFalse("Must not fall through to string()", g.contains("string(variable:"));
+    }
+
     @Test public void withDockerRegistryStep() throws Exception {
         String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withDockerRegistry:\n            url: https://registry.example.com\n            credentialsId: docker-creds\n            steps:\n              - sh: docker push myimage\n");
         assertTrue(g, g.contains("docker") || g.contains("withDockerRegistry"));
@@ -306,6 +328,22 @@ public class Phase1IntegrationTest {
         assertTrue(g, g.contains("build(job: 'downstream-job'"));
     }
 
+    @Test public void buildStep_withParameters() throws Exception {
+        // GAP-03: parameters map should emit type(name: 'x', value: 'y') not Java Map.toString()
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            parameters:\n              - string:\n                  name: VERSION\n                  value: \"1.0\"\n              - booleanParam:\n                  name: SKIP_TESTS\n                  value: false\n");
+        assertTrue(g, g.contains("parameters: ["));
+        assertTrue(g, g.contains("string(name: 'VERSION', value: '1.0')"));
+        assertTrue(g, g.contains("booleanParam(name: 'SKIP_TESTS', value: false)"));
+        assertFalse("Must not contain Java Map.toString braces", g.contains("{name="));
+    }
+
+    @Test public void buildStep_withQuietPeriod() throws Exception {
+        // GAP-02: quietPeriod was silently dropped from the generated build() call
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            quietPeriod: 30\n            wait: false\n");
+        assertTrue(g, g.contains("quietPeriod: 30"));
+        assertTrue(g, g.contains("build(job: 'downstream-job'"));
+    }
+
     @Test public void copyArtifactsStep() throws Exception {
         String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - copyArtifacts:\n            projectName: upstream\n            filter: '**/*.jar'\n");
         assertTrue(g, g.contains("copyArtifacts("));
@@ -322,15 +360,37 @@ public class Phase1IntegrationTest {
         assertTrue("Expected 2 if blocks, got " + count, count >= 2);
     }
 
-    @Test public void forEachStep_inStages() throws Exception {
-        // forEach at stage level is a model feature; verify it parses and generates something
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Dynamic\n      steps:\n        - each:\n            in: \"['a', 'b', 'c']\"\n            var: item\n            steps:\n              - echo: building\n");
-        assertTrue(g, g.contains("each"));
+    @Test public void eachStep_inSteps() throws Exception {
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Dynamic\n      steps:\n        - each:\n            items: \"['a', 'b', 'c']\"\n            as: item\n            steps:\n              - echo: building\n");
+        assertTrue(g, g.contains("['a', 'b', 'c'].each { item ->"));
+    }
+
+    @Test public void eachStep_atStageLevel() throws Exception {
+        // each: at stage level wraps stages in a .each {} loop
+        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - each:\n        items: \"['api', 'web']\"\n        as: svc\n      stages:\n        - stage: \"Deploy ${svc}\"\n          steps:\n            - sh: \"deploy.sh ${svc}\"\n");
+        assertTrue(g, g.contains("['api', 'web'].each { svc ->"));
+        assertTrue(g, g.contains("stage(\"Deploy ${svc}\")"));
     }
 
     @Test public void tryCatch_withVariable() throws Exception {
         String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - try:\n            steps:\n              - sh: risky\n            catch:\n              variable: e\n              steps:\n                - echo: \"caught ${e}\"\n");
         assertTrue(g, g.contains("catch (e)") || g.contains("catch(e)"));
+    }
+
+    @Test public void tryCatch_withExceptionType() throws Exception {
+        // When catch specifies a type, the Groovy output should be: } catch (IOException e) {
+        String yaml =
+            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "        - try:\n" +
+            "            steps:\n" +
+            "              - sh: risky\n" +
+            "            catch:\n" +
+            "              type: IOException\n" +
+            "              variable: e\n" +
+            "              steps:\n" +
+            "                - echo: caught\n";
+        String g = groovy(yaml);
+        assertTrue(g, g.contains("} catch (IOException e) {"));
     }
 
     @Test public void switchStep_withDefault() throws Exception {
@@ -339,6 +399,68 @@ public class Phase1IntegrationTest {
         assertTrue(g, g.contains("case 'main':"));
         assertTrue(g, g.contains("case 'develop':"));
         assertTrue(g, g.contains("default:"));
+    }
+
+    @Test public void switchStep_fallThrough() throws Exception {
+        // A case with no steps is a fall-through label; should NOT emit 'break' after it.
+        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - switch:\n            on: params.ENV\n            cases:\n              - case: staging\n              - case: preprod\n                steps:\n                  - sh: deploy-staging.sh\n            default:\n              - sh: deploy-dev.sh\n";
+        String g = groovy(yaml);
+        assertTrue(g, g.contains("case 'staging':"));
+        assertTrue(g, g.contains("case 'preprod':"));
+        assertTrue(g, g.contains("deploy-staging.sh"));
+        // 'staging' is a fall-through label - there must be no 'break' between staging: and preprod:
+        int stagingIdx = g.indexOf("case 'staging':");
+        int preprodIdx = g.indexOf("case 'preprod':");
+        String between = g.substring(stagingIdx + "case 'staging':".length(), preprodIdx);
+        assertFalse("break should not appear between fall-through labels: " + between,
+                between.contains("break"));
+    }
+
+    @Test public void switchStep_terminatorContinue() throws Exception {
+        // terminator: continue on a case must emit 'continue' instead of 'break' in Groovy.
+        String yaml =
+            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "        - switch:\n            on: params.ENV\n            cases:\n" +
+            "              - case: prod\n                steps:\n                  - sh: deploy-prod.sh\n                terminator: continue\n" +
+            "              - case: dev\n                steps:\n                  - sh: deploy-dev.sh\n";
+        String g = groovy(yaml);
+        assertTrue(g, g.contains("case 'prod':"));
+        assertTrue(g, g.contains("deploy-prod.sh"));
+        assertTrue(g, g.contains("case 'dev':"));
+        assertTrue(g, g.contains("deploy-dev.sh"));
+        // prod case must use continue, not break
+        int prodIdx = g.indexOf("case 'prod':");
+        int devIdx  = g.indexOf("case 'dev':");
+        String prodSection = g.substring(prodIdx, devIdx);
+        assertTrue("prod must emit continue: " + prodSection, prodSection.contains("continue"));
+        assertFalse("prod must not emit break: " + prodSection, prodSection.contains("break"));
+        // dev case must use break (default)
+        String devSection = g.substring(devIdx);
+        assertTrue("dev must emit break: " + devSection, devSection.contains("break"));
+        assertFalse("dev must not emit continue: " + devSection, devSection.contains("continue"));
+    }
+
+    @Test public void switchStep_fallThroughAndTerminatorContinue() throws Exception {
+        // Fall-through label (no steps) + last case uses terminator: continue.
+        String yaml =
+            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "        - switch:\n            on: params.ENV\n            cases:\n" +
+            "              - case: staging\n" +  // fall-through, no steps
+            "              - case: preprod\n                steps:\n                  - sh: deploy-staging.sh\n                terminator: continue\n" +
+            "            default:\n              - sh: deploy-dev.sh\n";
+        String g = groovy(yaml);
+        // staging is a fall-through label: case 'staging': immediately followed by case 'preprod':
+        int stagingIdx  = g.indexOf("case 'staging':");
+        int preprodIdx  = g.indexOf("case 'preprod':");
+        assertTrue("staging must precede preprod", stagingIdx < preprodIdx);
+        String between = g.substring(stagingIdx + "case 'staging':".length(), preprodIdx).trim();
+        assertFalse("no break/continue between staging and preprod: " + between,
+                between.contains("break") || between.contains("continue"));
+        // preprod uses continue
+        int defaultIdx = g.indexOf("default:");
+        String preprodSection = g.substring(preprodIdx, defaultIdx);
+        assertTrue("preprod must emit continue", preprodSection.contains("continue"));
+        assertFalse("preprod must not emit break", preprodSection.contains("break"));
     }
 
     @Test public void whileStep_roundTrip() throws Exception {

@@ -25,16 +25,16 @@ public class ArchiveArtifactsStep extends Step {
     private String excludes;
 
     @JsonProperty("fingerprint")
-    private boolean fingerprint;
+    private Boolean fingerprint;
 
     @JsonProperty("allowEmptyArchive")
-    private boolean allowEmptyArchive;
+    private Boolean allowEmptyArchive;
 
     @JsonProperty("onlyIfSuccessful")
-    private boolean onlyIfSuccessful;
+    private Boolean onlyIfSuccessful;
 
     @JsonProperty("caseSensitive")
-    private boolean caseSensitive = true;
+    private Boolean caseSensitive;
 
     public String getArtifacts() { return artifacts; }
     public void setArtifacts(String artifacts) { this.artifacts = artifacts; }
@@ -42,17 +42,17 @@ public class ArchiveArtifactsStep extends Step {
     public String getExcludes() { return excludes; }
     public void setExcludes(String excludes) { this.excludes = excludes; }
 
-    public boolean isFingerprint() { return fingerprint; }
-    public void setFingerprint(boolean fingerprint) { this.fingerprint = fingerprint; }
+    public Boolean getFingerprint() { return fingerprint; }
+    public void setFingerprint(Boolean fingerprint) { this.fingerprint = fingerprint; }
 
-    public boolean isAllowEmptyArchive() { return allowEmptyArchive; }
-    public void setAllowEmptyArchive(boolean allowEmptyArchive) { this.allowEmptyArchive = allowEmptyArchive; }
+    public Boolean getAllowEmptyArchive() { return allowEmptyArchive; }
+    public void setAllowEmptyArchive(Boolean allowEmptyArchive) { this.allowEmptyArchive = allowEmptyArchive; }
 
-    public boolean isOnlyIfSuccessful() { return onlyIfSuccessful; }
-    public void setOnlyIfSuccessful(boolean onlyIfSuccessful) { this.onlyIfSuccessful = onlyIfSuccessful; }
+    public Boolean getOnlyIfSuccessful() { return onlyIfSuccessful; }
+    public void setOnlyIfSuccessful(Boolean onlyIfSuccessful) { this.onlyIfSuccessful = onlyIfSuccessful; }
 
-    public boolean isCaseSensitive() { return caseSensitive; }
-    public void setCaseSensitive(boolean caseSensitive) { this.caseSensitive = caseSensitive; }
+    public Boolean getCaseSensitive() { return caseSensitive; }
+    public void setCaseSensitive(Boolean caseSensitive) { this.caseSensitive = caseSensitive; }
 
     @Override
     public void accept(StepVisitor visitor) {

@@ -31,11 +31,13 @@ public final class GroovyToYamlConverter {
         if (pipelineStart < 0)
             throw new IllegalArgumentException("Could not find 'pipeline {' block.");
 
-        // Convert any preamble before pipeline (libraries, vars, properties)
+        // Convert any preamble before pipeline (vars, properties)
         convertPreamble(lines, 0, pipelineStart, sb);
 
         Block pipelineBlock = parseBlock(lines, pipelineStart);
         sb.append("pipeline:\n");
+        // Libraries from @Library annotation belong inside pipeline:
+        convertLibrariesPreamble(lines, 0, pipelineStart, sb);
         convertPipelineBody(pipelineBlock, sb);
         return sb.toString();
     }
@@ -51,32 +53,170 @@ public final class GroovyToYamlConverter {
         Block(String header) { this.header = header; }
     }
 
-    /** Parse a block starting at a line containing '{'. Returns the Block tree. */
-    static Block parseBlock(List<String> lines, int openLine) {
-        String hdr = lines.get(openLine).trim();
-        // Strip trailing '{'
-        if (hdr.endsWith("{")) hdr = hdr.substring(0, hdr.length() - 1).trim();
-        Block block = new Block(hdr);
+    /** Count leading spaces in a raw (non-trimmed) line. */
+    static int leadingSpaces(String raw) {
+        int n = 0;
+        while (n < raw.length() && raw.charAt(n) == ' ') n++;
+        return n;
+    }
 
-        int i = openLine + 1;
+    /**
+     * Parse a block starting at a line containing '{' or '->'.
+     * Uses the opening line's indentation to recognise which closing/continuation
+     * braces belong to THIS block vs. an ancestor block.
+     */
+    static Block parseBlock(List<String> lines, int openLine) {
+        String rawHdr = lines.get(openLine);
+        int openIndent = leadingSpaces(rawHdr);
+        String hdr = rawHdr.trim();
+        // Strip trailing '{' (block opener) or '->' (closure opener: items.each { var ->)
+        if (hdr.endsWith("{")) hdr = hdr.substring(0, hdr.length() - 1).trim();
+        if (hdr.endsWith("->")) hdr = hdr.substring(0, hdr.length() - 2).trim();
+        return parseBlockBody(hdr, lines, openLine + 1, openIndent);
+    }
+
+    /**
+     * Builds a Block by parsing children from {@code startLine}.
+     * {@code openIndent} is the column of the line that opened the block (the '{' line).
+     * A closing '}' at {@code openIndent} ends the block.
+     */
+    static Block parseBlockBody(String hdr, List<String> lines, int startLine, int openIndent) {
+        Block block = new Block(hdr);
+        int i = startLine;
         while (i < lines.size()) {
-            String trimmed = lines.get(i).trim();
-            if (trimmed.equals("}") || trimmed.startsWith("} ")) {
-                block.endLine = i + 1;
+            String raw = lines.get(i);
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty()) { i++; continue; }
+            int lineIndent = leadingSpaces(raw);
+
+            // A brace/continuation at our level closes this block.
+            if (lineIndent == openIndent) {
+                if (trimmed.equals("}")) {
+                    block.endLine = i + 1;
+                    return block;
+                }
+                if (trimmed.startsWith("} else") || trimmed.startsWith("} catch") || trimmed.startsWith("} finally")) {
+                    block.endLine = i;
+                    return block;
+                }
+            }
+
+            if (lineIndent < openIndent && trimmed.startsWith("}")) {
+                block.endLine = i;
                 return block;
             }
-            if (trimmed.endsWith("{")) {
-                // Sub-block
+
+            // Detect a line that opens (but does not close) a triple-quoted string.
+            // e.g. podTemplate(label: ..., yaml: '''\n...\n''') {
+            if (hasUnclosedTripleQuote(trimmed)) {
+                StringBuilder joined = new StringBuilder(trimmed);
+                i++;
+                while (i < lines.size()) {
+                    // Use raw line (NOT trimmed) to preserve yaml indentation inside heredoc
+                    String contRaw = lines.get(i);
+                    String contTrimmed = contRaw.trim();
+                    joined.append("\n").append(contRaw);
+                    i++;
+                    if (countTripleQuotes(contTrimmed) > 0) break;
+                }
+                String logical = joined.toString();
+                String lastPart = getLastNonEmptyPart(logical);
+                if (lastPart.endsWith("{") || lastPart.endsWith("->")) {
+                    String childHdr = logical;
+                    if (childHdr.endsWith("{")) childHdr = childHdr.substring(0, childHdr.length() - 1).trim();
+                    else if (childHdr.endsWith("->")) childHdr = childHdr.substring(0, childHdr.length() - 2).trim();
+                    // openIndent = lineIndent (same as parseBlock would set), not lineIndent+4
+                    Block child = parseBlockBody(childHdr, lines, i, lineIndent);
+                    block.children.add(child);
+                    i = child.endLine;
+                } else {
+                    block.children.add(logical);
+                }
+                continue;
+            }
+
+            // Sub-block opener: ends with '{' (block) or '->' (closure)
+            if (trimmed.endsWith("{") || trimmed.endsWith("->")) {
                 Block child = parseBlock(lines, i);
                 block.children.add(child);
                 i = child.endLine;
+            } else if (hasUnbalancedBrackets(trimmed)) {
+                // Multi-line function call like fooStep(arg: [\n   key: val,\n   ...\n]).
+                // Accumulate continuation lines until brackets balance.
+                StringBuilder joined = new StringBuilder(trimmed);
+                int balance = bracketBalance(trimmed);
+                i++;
+                while (i < lines.size() && balance != 0) {
+                    String contTrim = lines.get(i).trim();
+                    joined.append(" ").append(contTrim);
+                    balance += bracketBalance(contTrim);
+                    i++;
+                }
+                block.children.add(joined.toString());
             } else {
-                if (!trimmed.isEmpty()) block.children.add(trimmed);
+                block.children.add(trimmed);
                 i++;
             }
         }
         block.endLine = lines.size();
         return block;
+    }
+
+    /** Returns true if {@code s} has an odd number of {@code '''} sequences (a multi-line string is opened). */
+    static boolean hasUnclosedTripleQuote(String s) {
+        return countTripleQuotes(s) % 2 != 0;
+    }
+
+    /** Counts non-overlapping occurrences of {@code '''} in {@code s}. */
+    static int countTripleQuotes(String s) {
+        int count = 0;
+        for (int i = 0; i <= s.length() - 3; i++) {
+            if (s.charAt(i) == '\'' && s.charAt(i + 1) == '\'' && s.charAt(i + 2) == '\'') {
+                count++;
+                i += 2; // skip matched triple (loop does one more i++)
+            }
+        }
+        return count;
+    }
+
+    /** Returns the last non-empty line after the last {@code \n}. */
+    static String getLastNonEmptyPart(String s) {
+        String[] parts = s.split("\n", -1);
+        for (int i = parts.length - 1; i >= 0; i--) {
+            if (!parts[i].trim().isEmpty()) return parts[i].trim();
+        }
+        return s.trim();
+    }
+
+    /** Returns true if the line has unbalanced parentheses or brackets (more open than close). */
+    static boolean hasUnbalancedBrackets(String s) {
+        return bracketBalance(s) > 0;
+    }
+
+    /** Counts open-vs-close balance of {@code (}/{@code [} (positive = more opens), ignoring strings. */
+    static int bracketBalance(String s) {
+        int balance = 0;
+        boolean inSingle = false, inDouble = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
+            if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
+            if (c == '\'' && i + 2 < s.length() && s.charAt(i+1) == '\'' && s.charAt(i+2) == '\'') {
+                i += 3;
+                while (i < s.length()) {
+                    if (i + 2 < s.length() && s.charAt(i) == '\'' && s.charAt(i+1) == '\'' && s.charAt(i+2) == '\'') {
+                        i += 2; break;
+                    }
+                    i++;
+                }
+                continue;
+            }
+            if (c == '\'') inSingle = true;
+            else if (c == '"') inDouble = true;
+            else if (c == '(' || c == '[') balance++;
+            else if (c == ')' || c == ']') balance--;
+        }
+        return balance;
     }
 
     /** Find line index where 'keyword {' appears at given indent level, starting from startLine. */
@@ -90,15 +230,17 @@ public final class GroovyToYamlConverter {
 
     // -- Preamble (before pipeline {}) --------------------------------------
 
-    static void convertPreamble(List<String> lines, int start, int end, StringBuilder sb) {
+    /**
+     * Emits {@code  libraries:} entries (indented inside {@code pipeline:}) from any
+     * {@code @Library} annotation found before {@code pipeline {}}.  Must be called AFTER
+     * {@code pipeline:\n} has been appended to sb.
+     */
+    static void convertLibrariesPreamble(List<String> lines, int start, int end, StringBuilder sb) {
         boolean hasLibraries = false;
-        boolean hasVars = false;
-        boolean hasProperties = false;
         for (int i = start; i < end; i++) {
             String t = lines.get(i).trim();
             if (t.startsWith("@Library")) {
-                if (!hasLibraries) { sb.append("  libraries:\n"); hasLibraries = true; } // wrong indent at root
-                // @Library('name@ver') _ or @Library(['a','b']) _
+                if (!hasLibraries) { sb.append("  libraries:\n"); hasLibraries = true; }
                 Matcher m = PAT_LIBRARY.matcher(t);
                 while (m.find()) {
                     String lib = m.group(1);
@@ -111,19 +253,126 @@ public final class GroovyToYamlConverter {
                     }
                 }
             }
-            if (t.startsWith("def ") && t.contains("=") && !t.contains("(")) {
-                if (!hasVars) { sb.append("vars:\n"); hasVars = true; }
-                Matcher m = PAT_DEF_VAR.matcher(t);
-                if (m.matches()) {
-                    sb.append("  ").append(m.group(1)).append(": ").append(yamlValue(stripQuotes(m.group(2).trim()))).append("\n");
+        }
+    }
+
+    static void convertPreamble(List<String> lines, int start, int end, StringBuilder sb) {
+        boolean hasVars = false;
+        boolean hasCommands = false;
+        boolean hasHelpers = false;
+        boolean hasProperties = false;
+        int i = start;
+        while (i < end) {
+            String t = lines.get(i).trim();
+            if (t.isEmpty() || t.startsWith("//") || t.startsWith("@Library")) { i++; continue; }
+
+            // def NAME(args) { body }  →  helpers entry (NO '=' so not a closure)
+            Matcher hm = PAT_DEF_HELPER.matcher(t);
+            if (hm.find()) {
+                String hname = hm.group(1);
+                String hparams = hm.group(2).trim();
+                if (!hasHelpers) { sb.append("helpers:\n"); hasHelpers = true; }
+                sb.append("  - name: ").append(hname).append("\n");
+                if (!hparams.isEmpty()) {
+                    sb.append("    params:\n");
+                    for (String param : splitTopLevel(hparams, ',')) {
+                        String p = param.trim();
+                        if (p.isEmpty()) continue;
+                        // Type Name (e.g. "String msg")
+                        String[] toks = p.split("\\s+");
+                        if (toks.length == 2) {
+                            sb.append("      - name: ").append(toks[1])
+                              .append("\n        type: ").append(toks[0]).append("\n");
+                        } else {
+                            sb.append("      - name: ").append(toks[toks.length - 1]).append("\n");
+                        }
+                    }
+                }
+                // Capture body until closing '}'
+                StringBuilder body = new StringBuilder();
+                i++;
+                while (i < end) {
+                    String bodyLine = lines.get(i);
+                    String bt = bodyLine.trim();
+                    i++;
+                    if (bt.equals("}")) break;
+                    if (body.length() > 0) body.append("\n");
+                    body.append(bt);
+                }
+                if (body.length() > 0) {
+                    sb.append("    body: |\n");
+                    for (String l : body.toString().split("\n", -1)) {
+                        sb.append("      ").append(l).append("\n");
+                    }
+                }
+                continue;
+            }
+
+            // def NAME = { params -> ... }  →  commands entry
+            // Detect: starts with 'def ', contains '= {', ends with '->'
+            if (t.startsWith("def ") && t.contains("= {")) {
+                Matcher cm = PAT_DEF_CLOSURE.matcher(t);
+                if (cm.find()) {
+                    String name = cm.group(1);
+                    String params = cm.group(2).trim();
+                    if (!hasCommands) { sb.append("commands:\n"); hasCommands = true; }
+                    sb.append("  - name: ").append(name).append("\n");
+                    if (!params.isEmpty()) {
+                        sb.append("    inputs:\n");
+                        for (String param : params.split(",")) {
+                            String pname = param.trim();
+                            if (!pname.isEmpty()) {
+                                sb.append("      - name: ").append(pname).append("\n")
+                                  .append("        type: string\n");
+                            }
+                        }
+                    }
+                    // Capture closure body as steps until closing '}'
+                    List<String> bodyLines = new ArrayList<>();
+                    i++;
+                    while (i < end) {
+                        String bodyLine = lines.get(i).trim();
+                        i++;
+                        if (bodyLine.equals("}")) break;
+                        if (!bodyLine.isEmpty()) bodyLines.add(bodyLine);
+                    }
+                    if (!bodyLines.isEmpty()) {
+                        sb.append("    steps:\n");
+                        for (String bl : bodyLines) {
+                            convertStepLine(bl, sb, 6);
+                        }
+                    }
+                    continue;
                 }
             }
+
+            // def NAME = VALUE  (simple scalar var, no parens, no braces)
+            if (t.startsWith("def ") && t.contains("=") && !t.contains("(") && !t.contains("{")) {
+                Matcher m = PAT_DEF_VAR.matcher(t);
+                if (m.matches()) {
+                    String name = m.group(1);
+                    String rhs = m.group(2).trim();
+                    if (!hasVars) { sb.append("vars:\n"); hasVars = true; }
+                    if (rhs.startsWith("[") && rhs.endsWith("]")) {
+                        // Groovy list literal → YAML sequence
+                        sb.append("  ").append(name).append(":\n");
+                        String inner = rhs.substring(1, rhs.length() - 1);
+                        for (String item : splitTopLevel(inner, ',')) {
+                            sb.append("    - ").append(yamlValue(stripQuotes(item.trim()))).append("\n");
+                        }
+                    } else {
+                        sb.append("  ").append(name).append(": ").append(yamlValue(stripQuotes(rhs))).append("\n");
+                    }
+                }
+                i++;
+                continue;
+            }
+
             if (t.startsWith("properties(")) {
-                // properties([...]) - complex, store raw for now
                 if (!hasProperties) { sb.append("properties:\n"); hasProperties = true; }
-                // Simplified: capture the inner content
                 convertPropertiesPreamble(lines, i, sb);
             }
+            i++;
         }
     }
 
@@ -144,7 +393,18 @@ public final class GroovyToYamlConverter {
                         sb.append(" {}\n");
                     } else {
                         sb.append("\n");
-                        convertNamedArgs(args, sb, 6);
+                        // If args is itself a nested function call (e.g. logRotator(...)), expand it as a sub-key.
+                        Matcher nested = PAT_FUNC_CALL.matcher(args);
+                        if (nested.matches()) {
+                            String nestedName = nested.group(1);
+                            String nestedArgs = nested.group(2).trim();
+                            sb.append("      ").append(nestedName).append(":\n");
+                            if (!nestedArgs.isEmpty()) {
+                                convertNamedArgs(nestedArgs, sb, 8);
+                            }
+                        } else {
+                            convertNamedArgs(args, sb, 6);
+                        }
                     }
                 }
             }
@@ -243,11 +503,24 @@ public final class GroovyToYamlConverter {
         String pad = " ".repeat(indent);
         for (Object child : block.children) {
             if (child instanceof String line) {
-                // Handle triple-quoted YAML blocks: yaml ''' ... '''
-                if (line.startsWith("yaml '''") || line.equals("yaml '''")) {
-                    // multi-line yaml content handled differently - store as block scalar
+                // Multi-line triple-quoted yaml block: `yaml '''\n...\n'''`
+                // (joined into one logical line by parseBlockBody)
+                if (line.startsWith("yaml '''") && line.contains("\n")) {
+                    int firstQ = line.indexOf("'''");
+                    String content = line.substring(firstQ + 3);
+                    int closeIdx = content.lastIndexOf("'''");
+                    if (closeIdx >= 0) content = content.substring(0, closeIdx);
+                    if (content.startsWith("\n")) content = content.substring(1);
+                    while (content.endsWith("\n")) content = content.substring(0, content.length() - 1);
                     sb.append(pad).append("yaml: |\n");
-                    // subsequent lines until ''' are the content - handled in Block already
+                    for (String l : content.split("\n", -1)) {
+                        sb.append(pad).append("  ").append(l).append("\n");
+                    }
+                    continue;
+                }
+                // Bare 'yaml ''''' opener (when not joined): emit header only
+                if (line.equals("yaml '''")) {
+                    sb.append(pad).append("yaml: |\n");
                     continue;
                 }
                 if (line.equals("'''") || line.equals("'''.stripIndent()")) continue;
@@ -384,8 +657,13 @@ public final class GroovyToYamlConverter {
                         sb.append(pad).append("  - ").append(name).append(":\n");
                         Map<String, String> params = parseNamedArgs(args);
                         for (var e : params.entrySet()) {
+                            String val = stripQuotes(e.getValue());
+                            // upstream(threshold: hudson.model.Result.SUCCESS) -> threshold: SUCCESS
+                            if (e.getKey().equals("threshold") && val.startsWith("hudson.model.Result.")) {
+                                val = val.substring("hudson.model.Result.".length());
+                            }
                             sb.append(pad).append("      ").append(e.getKey()).append(": ")
-                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                              .append(yamlValue(val)).append("\n");
                         }
                     } else {
                         sb.append(pad).append("  - ").append(name).append(": ").append(yamlValue(stripQuotes(args))).append("\n");
@@ -417,8 +695,31 @@ public final class GroovyToYamlConverter {
         sb.append(pad).append("stages:\n");
         for (Object child : stagesBlock.children) {
             if (child instanceof Block stageBlock) {
-                convertStage(stageBlock, sb, indent + 2);
+                convertStageOrEach(stageBlock, sb, indent + 2);
             }
+        }
+    }
+
+    static void convertEachStage(Block eachBlock, String items, String asVar, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+        sb.append(pad).append("- each:\n");
+        sb.append(pad).append("    items: ").append(items).append("\n");
+        sb.append(pad).append("    as: ").append(asVar).append("\n");
+        sb.append(pad).append("  stages:\n");
+        for (Object child : eachBlock.children) {
+            if (child instanceof Block sub) {
+                convertStageOrEach(sub, sb, indent + 4);
+            }
+        }
+    }
+
+    /** Converts a single stage block, detecting nested {@code .each {}} loops. */
+    static void convertStageOrEach(Block stageBlock, StringBuilder sb, int indent) {
+        Matcher eachM = Pattern.compile("(.+)\\.each\\s*\\{\\s*(\\w+)").matcher(stageBlock.header);
+        if (eachM.matches()) {
+            convertEachStage(stageBlock, eachM.group(1).trim(), eachM.group(2).trim(), sb, indent);
+        } else {
+            convertStage(stageBlock, sb, indent);
         }
     }
 
@@ -478,16 +779,110 @@ public final class GroovyToYamlConverter {
     }
 
     static void convertStepChildren(List<Object> children, StringBuilder sb, int indent) {
-        String pad = " ".repeat(indent);
-        for (int idx = 0; idx < children.size(); idx++) {
+        int idx = 0;
+        while (idx < children.size()) {
             Object child = children.get(idx);
             if (child instanceof Block block) {
+                String hdr = block.header;
+                // if / else-if / else chain - consume continuations in one pass
+                if (hdr.startsWith("if (") || hdr.startsWith("if(")) {
+                    idx = convertIfChain(children, idx, sb, indent);
+                    continue;
+                }
+                // try / catch / finally chain
+                if (hdr.equals("try")) {
+                    idx = convertTryCatchChain(children, idx, sb, indent);
+                    continue;
+                }
                 convertStepBlock(block, sb, indent);
             } else {
-                String line = (String) child;
-                convertStepLine(line, sb, indent);
+                convertStepLine((String) child, sb, indent);
+            }
+            idx++;
+        }
+    }
+
+    /** Converts an if / (else-if)* / else chain starting at startIdx. Returns next index to process. */
+    static int convertIfChain(List<Object> children, int startIdx, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+        Block ifBlock = (Block) children.get(startIdx);
+        String cond = extractParenContent(ifBlock.header);
+        sb.append(pad).append("- if:\n");
+        sb.append(pad).append("    condition: ").append(yamlQuote(cond)).append("\n");
+        sb.append(pad).append("    steps:\n");
+        convertStepChildren(ifBlock.children, sb, indent + 6);
+
+        int idx = startIdx + 1;
+        boolean emittedElseIf = false;
+        while (idx < children.size() && children.get(idx) instanceof Block next) {
+            if (next.header.startsWith("} else if (") || next.header.startsWith("} else if(")) {
+                if (!emittedElseIf) {
+                    sb.append(pad).append("    elseIf:\n");
+                    emittedElseIf = true;
+                }
+                String elseIfCond = extractParenContent(next.header.substring(next.header.indexOf('(')));
+                sb.append(pad).append("      - condition: ").append(yamlQuote(elseIfCond)).append("\n");
+                sb.append(pad).append("        steps:\n");
+                convertStepChildren(next.children, sb, indent + 10);
+                idx++;
+            } else if (next.header.equals("} else")) {
+                sb.append(pad).append("    else:\n");
+                convertStepChildren(next.children, sb, indent + 6);
+                idx++;
+                break;
+            } else {
+                break;
             }
         }
+        return idx;
+    }
+
+    /** Converts a try/(catch)/(finally) chain starting at startIdx. Returns next index to process. */
+    static int convertTryCatchChain(List<Object> children, int startIdx, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+        Block tryBlock = (Block) children.get(startIdx);
+        sb.append(pad).append("- try:\n");
+        sb.append(pad).append("    steps:\n");
+        convertStepChildren(tryBlock.children, sb, indent + 6);
+
+        int idx = startIdx + 1;
+        while (idx < children.size() && children.get(idx) instanceof Block next) {
+            if (next.header.startsWith("} catch")) {
+                Matcher m = Pattern.compile("\\}\\s*catch\\s*\\((.+?)\\)").matcher(next.header);
+                String rawArg = m.find() ? m.group(1).trim() : "err";
+                sb.append(pad).append("    catch:\n");
+                // If the catch argument contains whitespace, the first token is the exception type
+                // and the second is the variable name: e.g. "IOException e" or "hudson.AbortException e"
+                int spaceIdx = rawArg.indexOf(' ');
+                if (spaceIdx > 0) {
+                    String type = rawArg.substring(0, spaceIdx).trim();
+                    String var = rawArg.substring(spaceIdx + 1).trim();
+                    sb.append(pad).append("      type: ").append(type).append("\n");
+                    sb.append(pad).append("      variable: ").append(var).append("\n");
+                } else {
+                    sb.append(pad).append("      variable: ").append(rawArg).append("\n");
+                }
+                sb.append(pad).append("      steps:\n");
+                convertStepChildren(next.children, sb, indent + 8);
+                idx++;
+            } else if (next.header.equals("} finally")) {
+                sb.append(pad).append("    finally:\n");
+                convertStepChildren(next.children, sb, indent + 6);
+                idx++;
+                break;
+            } else {
+                break;
+            }
+        }
+        return idx;
+    }
+
+    /** Extracts content between the outermost parentheses in a string. */
+    static String extractParenContent(String s) {
+        int open = s.indexOf('(');
+        int close = s.lastIndexOf(')');
+        if (open >= 0 && close > open) return s.substring(open + 1, close);
+        return s;
     }
 
     static void convertStepBlock(Block block, StringBuilder sb, int indent) {
@@ -505,44 +900,77 @@ public final class GroovyToYamlConverter {
             return;
         }
 
-        // if (condition) { ... } with possible else-if/else as sibling blocks
-        if (hdr.startsWith("if (") || hdr.startsWith("if(")) {
-            String cond = hdr.substring(hdr.indexOf('(') + 1, hdr.lastIndexOf(')'));
-            sb.append(pad).append("- if:\n");
+        // while (condition) { ... }
+        if (hdr.startsWith("while (") || hdr.startsWith("while(")) {
+            String cond = extractParenContent(hdr);
+            sb.append(pad).append("- while:\n");
             sb.append(pad).append("    condition: ").append(yamlQuote(cond)).append("\n");
             sb.append(pad).append("    steps:\n");
             convertStepChildren(block.children, sb, indent + 6);
             return;
         }
-        if (hdr.startsWith("} else if (")) {
-            String cond = hdr.substring(hdr.indexOf('(') + 1, hdr.lastIndexOf(')'));
-            // This is part of the preceding if; handled as elseIf
-            sb.append(pad).append("    elseIf:\n");
-            sb.append(pad).append("      - condition: ").append(yamlQuote(cond)).append("\n");
-            sb.append(pad).append("        steps:\n");
-            convertStepChildren(block.children, sb, indent + 10);
-            return;
-        }
-        if (hdr.equals("} else")) {
-            sb.append(pad).append("    else:\n");
-            convertStepChildren(block.children, sb, indent + 6);
-            return;
-        }
 
-        // try { ... }
-        if (hdr.equals("try")) {
-            sb.append(pad).append("- try:\n");
+        // items.each { as -> } (from each: step)
+        Matcher eachM = Pattern.compile("(.+)\\.each\\s*\\{\\s*(\\w+)").matcher(hdr);
+        if (eachM.matches()) {
+            String items = eachM.group(1).trim();
+            String asVar = eachM.group(2).trim();
+            sb.append(pad).append("- each:\n");
+            sb.append(pad).append("    items: ").append(items).append("\n");
+            sb.append(pad).append("    as: ").append(asVar).append("\n");
             sb.append(pad).append("    steps:\n");
             convertStepChildren(block.children, sb, indent + 6);
             return;
         }
-        if (hdr.startsWith("} catch")) {
-            sb.append(pad).append("    catch:\n");
+
+        // switch (expression) { case 'val': ... default: ... }
+        if (hdr.startsWith("switch (") || hdr.startsWith("switch(")) {
+            String expr = extractParenContent(hdr);
+            sb.append(pad).append("- switch:\n");
+            sb.append(pad).append("    on: ").append(yamlQuote(expr)).append("\n");
+            convertSwitchBody(block.children, sb, indent);
+            return;
+        }
+
+        // timestamps { ... } — wrapper with no parentheses
+        if (hdr.equals("timestamps")) {
+            sb.append(pad).append("- timestamps:\n");
+            sb.append(pad).append("    steps:\n");
             convertStepChildren(block.children, sb, indent + 6);
             return;
         }
-        if (hdr.equals("} finally")) {
-            sb.append(pad).append("    finally:\n");
+
+        // waitUntil(args...) { condition-step } — uses condition: not steps:
+        if (hdr.startsWith("waitUntil(")) {
+            String args = extractParenContent(hdr).trim();
+            sb.append(pad).append("- waitUntil:\n");
+            if (!args.isBlank()) {
+                Map<String, String> params = parseNamedArgs(args);
+                for (var e : params.entrySet()) {
+                    sb.append(pad).append("    ").append(e.getKey()).append(": ")
+                      .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                }
+            }
+            if (!block.children.isEmpty()) {
+                sb.append(pad).append("    condition:\n");
+                convertSingleStepMap(block.children.get(0), sb, indent + 6);
+            }
+            return;
+        }
+
+        // docker.image('img').inside(args) { ... } → withDockerContainer
+        Matcher dockerM = PAT_DOCKER_INSIDE.matcher(hdr);
+        if (dockerM.matches()) {
+            String image = dockerM.group(1);
+            String insideArgs = dockerM.group(2).trim();
+            sb.append(pad).append("- withDockerContainer:\n");
+            sb.append(pad).append("    image: ").append(yamlValue(image)).append("\n");
+            if (!insideArgs.isEmpty()) {
+                Matcher sqArgs = PAT_SINGLE_QUOTE_ARG.matcher(insideArgs);
+                if (sqArgs.matches()) insideArgs = sqArgs.group(1);
+                sb.append(pad).append("    args: ").append(yamlValue(insideArgs)).append("\n");
+            }
+            sb.append(pad).append("    steps:\n");
             convertStepChildren(block.children, sb, indent + 6);
             return;
         }
@@ -566,10 +994,170 @@ public final class GroovyToYamlConverter {
         convertStepChildren(block.children, sb, indent + 4);
     }
 
+    /**
+     * Converts the flat children of a switch block into YAML cases/default.
+     *
+     * Handles:
+     * - Normal cases:  case 'x': ... break
+     * - Continue:      case 'x': ... continue  →  emits terminator: continue
+     * - Fall-through:  case 'a': case 'b': ... break/continue
+     *   In YAML, 'a' gets no steps (pure fall-through label) and 'b' gets the shared steps.
+     */
+    @SuppressWarnings("unchecked")
+    static void convertSwitchBody(List<Object> children, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+
+        // Consecutive case labels before any steps appear (fall-through group).
+        List<String> pendingLabels = new ArrayList<>();
+        // Steps for the current group (shared by all labels in the fall-through chain).
+        List<Object> currentItems = null;
+
+        // each entry: {String label, List<Object> steps-or-null, String terminator-or-null}
+        // steps=null  → fall-through label (no steps, no terminator in YAML)
+        // steps!=null → label has steps; terminator "continue" if set, otherwise default (break)
+        List<Object[]> cases = new ArrayList<>();
+        List<Object> defaultItems = null;
+
+        for (Object child : children) {
+            if (child instanceof String line) {
+                Matcher casem = Pattern.compile("^case '(.*?)':$").matcher(line);
+                if (casem.matches()) {
+                    // Previous group closed without a terminator (implicit fall-through WITH steps -
+                    // unusual but valid Groovy). Flush it: only the last label gets the steps.
+                    if (currentItems != null && !currentItems.isEmpty()) {
+                        flushCaseGroup(cases, pendingLabels, currentItems, null);
+                        pendingLabels = new ArrayList<>();
+                        currentItems = null;
+                    }
+                    pendingLabels.add(casem.group(1));
+                    continue;
+                }
+
+                if (line.equals("default:")) {
+                    // Flush any open group as fall-through labels with no steps.
+                    if (!pendingLabels.isEmpty()) {
+                        flushCaseGroup(cases, pendingLabels,
+                                currentItems != null ? currentItems : null, null);
+                        pendingLabels = new ArrayList<>();
+                        currentItems = null;
+                    }
+                    defaultItems = new ArrayList<>();
+                    currentItems = defaultItems;
+                    continue;
+                }
+
+                // 'break' or 'continue' terminates the current case body.
+                if (line.equals("break") || line.equals("continue")) {
+                    if (!pendingLabels.isEmpty()) {
+                        String term = line.equals("continue") ? "continue" : null;
+                        flushCaseGroup(cases, pendingLabels,
+                                currentItems != null ? currentItems : new ArrayList<>(), term);
+                        pendingLabels = new ArrayList<>();
+                        currentItems = null;
+                    }
+                    continue;
+                }
+            }
+
+            // Non-label, non-terminator content: belongs to the current group.
+            if (!pendingLabels.isEmpty() && currentItems == null && defaultItems == null) {
+                currentItems = new ArrayList<>();
+            }
+            if (currentItems != null) currentItems.add(child);
+        }
+
+        // Flush any group still open at end of switch (no trailing break/continue).
+        if (!pendingLabels.isEmpty()) {
+            flushCaseGroup(cases, pendingLabels,
+                    currentItems != null ? currentItems : new ArrayList<>(), null);
+        }
+
+        if (!cases.isEmpty()) {
+            sb.append(pad).append("    cases:\n");
+            for (Object[] c : cases) {
+                sb.append(pad).append("      - case: ").append(yamlValue((String) c[0])).append("\n");
+                List<Object> items = (List<Object>) c[1];
+                if (items != null && !items.isEmpty()) {
+                    sb.append(pad).append("        steps:\n");
+                    convertStepChildren(items, sb, indent + 10);
+                }
+                if ("continue".equals(c[2])) {
+                    sb.append(pad).append("        terminator: continue\n");
+                }
+            }
+        }
+        if (defaultItems != null && !defaultItems.isEmpty()) {
+            sb.append(pad).append("    default:\n");
+            convertStepChildren(defaultItems, sb, indent + 6);
+        }
+    }
+
+    /**
+     * Flushes a fall-through group into the cases list.
+     * All labels except the last are emitted as pure fall-through entries (null steps).
+     * The last label gets the shared steps and terminator.
+     */
+    private static void flushCaseGroup(List<Object[]> cases, List<String> labels,
+                                       List<Object> items, String terminator) {
+        for (int i = 0; i < labels.size() - 1; i++) {
+            cases.add(new Object[]{labels.get(i), null, null});
+        }
+        cases.add(new Object[]{labels.get(labels.size() - 1), items, terminator});
+    }
+
     static void convertWrapperArgs(String name, String args, StringBuilder sb, int indent) {
         String pad = " ".repeat(indent);
         args = args.trim();
         if (args.isEmpty()) return;
+
+        // wrap([$class: 'BuildUser'])
+        if (name.equals("wrap") && args.startsWith("[") && args.endsWith("]")) {
+            String inner = args.substring(1, args.length() - 1).trim();
+            Map<String, String> params = parseNamedArgs(inner);
+            for (var e : params.entrySet()) {
+                String key = e.getKey();
+                if (key.equals("$class") || key.equals("'$class'")) key = "$class";
+                sb.append(pad).append(key).append(": ").append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+            }
+            return;
+        }
+
+        // withEnv(['VAR=val', ...])
+        if (name.equals("withEnv") && args.startsWith("[") && args.endsWith("]")) {
+            String inner = args.substring(1, args.length() - 1);
+            sb.append(pad).append("vars:\n");
+            for (String item : splitTopLevel(inner, ',')) {
+                sb.append(pad).append("  - ").append(yamlValue(stripQuotes(item.trim()))).append("\n");
+            }
+            return;
+        }
+
+        // podTemplate(label: '...', yaml: '''\n...\n''') { ... }
+        // The yaml: content may span multiple lines (joined with \n) from parseBlockBody.
+        if (name.equals("podTemplate")) {
+            Map<String, String> params = parseNamedArgs(args);
+            for (var e : params.entrySet()) {
+                String key = e.getKey();
+                String val = e.getValue().trim();
+                if (key.equals("yaml")) {
+                    // Extract content from triple-quoted string
+                    String content = val;
+                    if (content.startsWith("'''")) content = content.substring(3);
+                    int closeIdx = content.lastIndexOf("'''");
+                    if (closeIdx >= 0) content = content.substring(0, closeIdx);
+                    // Strip leading/trailing newlines added by the heredoc
+                    if (content.startsWith("\n")) content = content.substring(1);
+                    while (content.endsWith("\n")) content = content.substring(0, content.length() - 1);
+                    sb.append(pad).append("yaml: |\n");
+                    for (String line : content.split("\n", -1)) {
+                        sb.append(pad).append("  ").append(line).append("\n");
+                    }
+                } else {
+                    sb.append(pad).append(key).append(": ").append(yamlValue(stripQuotes(val))).append("\n");
+                }
+            }
+            return;
+        }
 
         if (name.equals("withCredentials")) {
             // withCredentials([string(...), usernamePassword(...), ...])
@@ -577,15 +1165,125 @@ public final class GroovyToYamlConverter {
             return;
         }
 
-        // Single string arg: dir('path'), ansiColor('xterm')
+        // sshagent(['cred1', 'cred2']) or sshagent(['cred1'], ignoreMissing: true)
+        if (name.equals("sshagent") && args.startsWith("[")) {
+            int bracketEnd = -1;
+            int depth = 0;
+            for (int i = 0; i < args.length(); i++) {
+                if (args.charAt(i) == '[') depth++;
+                else if (args.charAt(i) == ']') { depth--; if (depth == 0) { bracketEnd = i; break; } }
+            }
+            if (bracketEnd >= 0) {
+                String listInner = args.substring(1, bracketEnd);
+                sb.append(pad).append("credentials:\n");
+                for (String cred : splitTopLevel(listInner, ',')) {
+                    sb.append(pad).append("  - ").append(yamlValue(stripQuotes(cred.trim()))).append("\n");
+                }
+                String rest = args.substring(bracketEnd + 1).trim();
+                if (rest.startsWith(",")) rest = rest.substring(1).trim();
+                if (!rest.isEmpty() && rest.contains(":")) {
+                    Map<String, String> extras = parseNamedArgs(rest);
+                    for (var e : extras.entrySet()) {
+                        sb.append(pad).append(e.getKey()).append(": ")
+                          .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                    }
+                }
+            }
+            return;
+        }
+
+        // configFileProvider([configFile(fileId: '...', variable: '...')])
+        if (name.equals("configFileProvider")) {
+            sb.append(pad).append("managedFiles:\n");
+            String inner = args.trim();
+            if (inner.startsWith("[")) inner = inner.substring(1);
+            if (inner.endsWith("]")) inner = inner.substring(0, inner.length() - 1);
+            for (String cf : splitTopLevel(inner, ',')) {
+                Matcher cfm = PAT_FUNC_CALL.matcher(cf.trim());
+                if (cfm.matches()) {
+                    Map<String, String> params = parseNamedArgs(cfm.group(2));
+                    boolean first = true;
+                    for (var e : params.entrySet()) {
+                        if (first) {
+                            sb.append(pad).append("  - ").append(e.getKey()).append(": ")
+                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                            first = false;
+                        } else {
+                            sb.append(pad).append("    ").append(e.getKey()).append(": ")
+                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        // withDockerRegistry(registry: [url: '...', credentialsId: '...']) → unwrap registry map
+        if (name.equals("withDockerRegistry") && args.contains("registry:")) {
+            int bracketStart = args.indexOf('[');
+            int bracketEnd = args.lastIndexOf(']');
+            if (bracketStart >= 0 && bracketEnd > bracketStart) {
+                convertGroovyMapToYaml(args.substring(bracketStart, bracketEnd + 1), sb, indent);
+            }
+            return;
+        }
+
+        // warnError('message') or warnError('message', catchInterruptions: false)
+        // Must be handled before the generic single-quote matcher because the message is
+        // a positional arg that would be silently dropped by parseNamedArgs when combined
+        // with named params like catchInterruptions.
+        if (name.equals("warnError")) {
+            Matcher sqWarn = PAT_SINGLE_QUOTE_ARG.matcher(args);
+            if (sqWarn.matches()) {
+                sb.append(pad).append("message: ").append(yamlValue(sqWarn.group(1))).append("\n");
+            } else if (args.startsWith("'")) {
+                int closeQuote = args.indexOf("'", 1);
+                if (closeQuote > 0) {
+                    String msg = args.substring(1, closeQuote);
+                    sb.append(pad).append("message: ").append(yamlValue(msg)).append("\n");
+                    String rest = args.substring(closeQuote + 1).trim();
+                    if (rest.startsWith(",")) rest = rest.substring(1).trim();
+                    if (!rest.isEmpty() && rest.contains(":")) {
+                        Map<String, String> extras = parseNamedArgs(rest);
+                        for (var e : extras.entrySet()) {
+                            sb.append(pad).append(e.getKey()).append(": ")
+                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+
         Matcher sq = PAT_SINGLE_QUOTE_ARG.matcher(args);
         if (sq.matches()) {
-            sb.append(pad).append("path: ").append(yamlValue(sq.group(1))).append("\n");
+            String singleArgKey = switch (name) {
+                case "ansiColor" -> "colorMapName";
+                case "withChecks" -> "name";
+                case "container" -> "name";
+                case "node" -> "label";
+                case "lock" -> "resource";
+                case "ws" -> "dir";
+                case "withSonarQubeEnv" -> "installationName";
+                default -> "path";
+            };
+            sb.append(pad).append(singleArgKey).append(": ").append(yamlValue(sq.group(1))).append("\n");
             return;
         }
         Matcher dq = PAT_DOUBLE_QUOTE_ARG.matcher(args);
         if (dq.matches()) {
-            sb.append(pad).append("path: ").append(yamlValue(dq.group(1))).append("\n");
+            String singleArgKey = switch (name) {
+                case "ansiColor" -> "colorMapName";
+                case "withChecks" -> "name";
+                case "container" -> "name";
+                case "node" -> "label";
+                case "lock" -> "resource";
+                case "ws" -> "dir";
+                case "withSonarQubeEnv" -> "installationName";
+                default -> "path";
+            };
+            sb.append(pad).append(singleArgKey).append(": ").append(yamlValue(dq.group(1))).append("\n");
             return;
         }
 
@@ -632,8 +1330,92 @@ public final class GroovyToYamlConverter {
         }
     }
 
+    /**
+     * Emits a single child step as a YAML map entry (without the "- " list prefix).
+     * Used for waitUntil.condition which is a single step, not a list.
+     */
+    static void convertSingleStepMap(Object child, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+        if (child instanceof String line) {
+            Matcher fc = PAT_FUNC_CALL.matcher(line);
+            if (fc.matches()) {
+                String stepName = fc.group(1);
+                String stepArgs = fc.group(2).trim();
+                if (stepArgs.isEmpty()) {
+                    sb.append(pad).append(stepName).append(": {}\n");
+                } else {
+                    Matcher sq = PAT_SINGLE_QUOTE_ARG.matcher(stepArgs);
+                    if (sq.matches()) {
+                        sb.append(pad).append(stepName).append(": ").append(yamlValue(sq.group(1))).append("\n");
+                    } else {
+                        sb.append(pad).append(stepName).append(":\n");
+                        Map<String, String> params = parseNamedArgs(stepArgs);
+                        for (var e : params.entrySet()) {
+                            sb.append(pad).append("  ").append(e.getKey()).append(": ")
+                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                        }
+                    }
+                }
+                return;
+            }
+            Matcher simple = PAT_SIMPLE_STEP.matcher(line);
+            if (simple.matches()) {
+                sb.append(pad).append(simple.group(1)).append(": ").append(yamlValue(simple.group(2))).append("\n");
+                return;
+            }
+            sb.append(pad).append(line).append("\n");
+        } else if (child instanceof Block b) {
+            sb.append(pad).append(b.header).append(":\n");
+            convertStepChildren(b.children, sb, indent + 2);
+        }
+    }
+
     static void convertStepLine(String line, StringBuilder sb, int indent) {
         String pad = " ".repeat(indent);
+
+        // sh '''...''' or sh '''...'''.stripIndent() - multi-line heredoc step
+        // (joined by parseBlockBody triple-quote handling)
+        if (line.contains("\n") && line.matches("(?s)^(sh|bat|powershell|script|writeFile)\\s+'''.*'''(\\.stripIndent\\(\\))?$")) {
+            int firstQuote = line.indexOf("'''");
+            String stepName = line.substring(0, firstQuote).trim();
+            boolean stripIndent = line.endsWith(".stripIndent()");
+            String content = line.substring(firstQuote + 3);
+            int closeIdx = content.lastIndexOf("'''");
+            if (closeIdx >= 0) content = content.substring(0, closeIdx);
+            if (content.startsWith("\n")) content = content.substring(1);
+            while (content.endsWith("\n")) content = content.substring(0, content.length() - 1);
+            String[] heredocLines = content.split("\n", -1);
+            // Drop trailing empty/whitespace-only lines (the closing ''' line)
+            int last = heredocLines.length;
+            while (last > 0 && heredocLines[last - 1].trim().isEmpty()) last--;
+            if (last < heredocLines.length) {
+                String[] trimmed_arr = new String[last];
+                System.arraycopy(heredocLines, 0, trimmed_arr, 0, last);
+                heredocLines = trimmed_arr;
+            }
+            if (stripIndent) {
+                // Find common leading whitespace of non-empty lines and strip it
+                int minIndent = Integer.MAX_VALUE;
+                for (String l : heredocLines) {
+                    if (l.trim().isEmpty()) continue;
+                    int n = 0;
+                    while (n < l.length() && l.charAt(n) == ' ') n++;
+                    if (n < minIndent) minIndent = n;
+                }
+                if (minIndent > 0 && minIndent != Integer.MAX_VALUE) {
+                    for (int k = 0; k < heredocLines.length; k++) {
+                        if (heredocLines[k].length() >= minIndent) {
+                            heredocLines[k] = heredocLines[k].substring(minIndent);
+                        }
+                    }
+                }
+            }
+            sb.append(pad).append("- ").append(stepName).append(": |\n");
+            for (String l : heredocLines) {
+                sb.append(pad).append("    ").append(l).append("\n");
+            }
+            return;
+        }
 
         // def VAR = step(...).trim()  -> step with as: VAR
         Matcher defCapture = PAT_DEF_CAPTURE.matcher(line);
@@ -644,8 +1426,8 @@ public final class GroovyToYamlConverter {
             if (rest.endsWith(".trim()")) {
                 rest = rest.substring(0, rest.length() - ".trim()".length());
             }
-            convertStepLine(rest, sb, indent);
-            sb.append(pad).append("    as: ").append(varName).append("\n");
+            // Force expanded (map) form so `as:` indents correctly.
+            emitStepExpanded(rest, varName, sb, indent);
             return;
         }
 
@@ -713,11 +1495,32 @@ public final class GroovyToYamlConverter {
                 for (var e : params.entrySet()) {
                     String val = e.getValue();
                     if (val.startsWith("[") && val.endsWith("]") && !val.startsWith("[$")) {
-                        // List value
-                        sb.append(pad).append("    ").append(e.getKey()).append(":\n");
                         String inner = val.substring(1, val.length() - 1);
-                        for (String item : splitTopLevel(inner, ',')) {
-                            sb.append(pad).append("      - ").append(yamlValue(stripQuotes(item.trim()))).append("\n");
+                        // Detect map vs list: a top-level colon (outside brackets/quotes) means map
+                        List<String> items = splitTopLevel(inner, ',');
+                        boolean isMap = !items.isEmpty() && findFirstColon(items.get(0).trim()) > 0;
+                        if (isMap) {
+                            sb.append(pad).append("    ").append(e.getKey()).append(":\n");
+                            for (String item : items) {
+                                int colon = findFirstColon(item.trim());
+                                if (colon > 0) {
+                                    String k = item.trim().substring(0, colon).trim();
+                                    String v = item.trim().substring(colon + 1).trim();
+                                    String keyOut = stripQuotes(k);
+                                    // Quote keys that look like YAML special chars (*, &, !)
+                                    if (keyOut.startsWith("*") || keyOut.startsWith("&") || keyOut.startsWith("!")) {
+                                        keyOut = "\"" + keyOut + "\"";
+                                    }
+                                    sb.append(pad).append("      ").append(keyOut).append(": ")
+                                      .append(yamlValue(stripQuotes(v))).append("\n");
+                                }
+                            }
+                        } else {
+                            // List value
+                            sb.append(pad).append("    ").append(e.getKey()).append(":\n");
+                            for (String item : items) {
+                                sb.append(pad).append("      - ").append(yamlValue(stripQuotes(item.trim()))).append("\n");
+                            }
                         }
                     } else {
                         sb.append(pad).append("    ").append(e.getKey()).append(": ").append(yamlValue(stripQuotes(val))).append("\n");
@@ -734,9 +1537,65 @@ public final class GroovyToYamlConverter {
             return;
         }
 
+        // Bare integer/identifier call: `sleep 5`, `milestone 1`
+        Matcher bareInt = Pattern.compile("^(\\w+)\\s+(\\d+)$").matcher(line);
+        if (bareInt.matches()) {
+            sb.append(pad).append("- ").append(bareInt.group(1)).append(": ").append(bareInt.group(2)).append("\n");
+            return;
+        }
+
         // Fallback
         sb.append(pad).append("- ").append(line).append("\n");
     }
+
+    /**
+     * Emits a step in expanded (map) form with an `as:` capture line, used when the Groovy
+     * line is `def VAR = stepName(args)`. Always emits the structured form so that `as:`
+     * has a valid YAML key indent under the step.
+     */
+    static void emitStepExpanded(String line, String asVar, StringBuilder sb, int indent) {
+        String pad = " ".repeat(indent);
+        Matcher fc = PAT_FUNC_CALL.matcher(line);
+        if (!fc.matches()) {
+            // Fallback - emit raw line + as on next line
+            sb.append(pad).append("- ").append(line).append("\n");
+            sb.append(pad).append("    as: ").append(asVar).append("\n");
+            return;
+        }
+        String name = fc.group(1);
+        String args = fc.group(2).trim();
+        sb.append(pad).append("- ").append(name).append(":\n");
+        if (!args.isEmpty()) {
+            // Single positional string arg: map to known field name (file/path)
+            if (!args.contains(":") && !args.contains(",")) {
+                String fieldName = POSITIONAL_ARG_FIELD.getOrDefault(name, "value");
+                sb.append(pad).append("    ").append(fieldName).append(": ")
+                  .append(yamlValue(stripQuotes(args))).append("\n");
+            } else {
+                Map<String, String> params = parseNamedArgs(args);
+                for (var e : params.entrySet()) {
+                    sb.append(pad).append("    ").append(e.getKey()).append(": ")
+                      .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                }
+            }
+        }
+        sb.append(pad).append("    as: ").append(asVar).append("\n");
+    }
+
+    /**
+     * Map of step name -> field name to use when emitting a single positional string argument
+     * inside an expanded (map) form. Used by {@link #emitStepExpanded}.
+     */
+    private static final Map<String, String> POSITIONAL_ARG_FIELD = Map.ofEntries(
+        Map.entry("fileExists", "file"),
+        Map.entry("readTrusted", "path"),
+        Map.entry("sha1", "file"),
+        Map.entry("sha256", "file"),
+        Map.entry("md5", "file"),
+        Map.entry("touch", "file"),
+        Map.entry("readFile", "file"),
+        Map.entry("isUnix", "value")
+    );
 
     // -- When conditions ----------------------------------------------------
 
@@ -763,8 +1622,10 @@ public final class GroovyToYamlConverter {
                                 sb.append(pad).append("    - expression: ").append(yamlQuote(exprBody.toString())).append("\n");
                             } else {
                                 sb.append(pad).append("    - ").append(nested.header).append(":\n");
+                                // 'not:' contains a single condition map, not a list (asList=false)
+                                boolean nestedAsList = !nested.header.equals("not");
                                 for (Object nc : nested.children) {
-                                    if (nc instanceof String l) convertWhenLine(l, sb, indent + 8, true);
+                                    if (nc instanceof String l) convertWhenLine(l, sb, indent + 8, nestedAsList);
                                 }
                             }
                         }
@@ -884,7 +1745,10 @@ public final class GroovyToYamlConverter {
                 switch (sub.header) {
                     case "axes" -> convertMatrixAxes(sub, sb, indent + 2);
                     case "excludes" -> convertMatrixExcludes(sub, sb, indent + 2);
+                    // Cell-level directives (GAP-L4)
                     case "stages" -> convertStages(sub, sb, indent + 2);
+                    case "when" -> convertWhen(sub, sb, indent + 2);
+                    case "agent" -> convertAgentBlock(sub, sb, indent + 2);
                     default -> {}
                 }
             }
@@ -1051,8 +1915,13 @@ public final class GroovyToYamlConverter {
 
     static int findFirstColon(String s) {
         int depth = 0;
+        boolean inSingle = false, inDouble = false;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
+            if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
+            if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
+            if (c == '\'') { inSingle = true; continue; }
+            if (c == '"') { inDouble = true; continue; }
             if (c == '[' || c == '(') depth++;
             else if (c == ']' || c == ')') depth--;
             else if (c == ':' && depth == 0) return i;
@@ -1076,7 +1945,7 @@ public final class GroovyToYamlConverter {
         }
     }
 
-    /** Split on delimiter, respecting balanced brackets/parens/quotes. */
+    /** Split on delimiter, respecting balanced brackets/parens/quotes (including triple-quotes). */
     static List<String> splitTopLevel(String s, char delim) {
         List<String> result = new ArrayList<>();
         int depth = 0;
@@ -1086,6 +1955,18 @@ public final class GroovyToYamlConverter {
             char c = s.charAt(i);
             if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
             if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
+            // Triple-single-quote region: must check BEFORE single-quote entry
+            if (c == '\'' && i + 2 < s.length() && s.charAt(i + 1) == '\'' && s.charAt(i + 2) == '\'') {
+                i += 3; // skip opening '''
+                while (i < s.length()) {
+                    if (i + 2 < s.length() && s.charAt(i) == '\'' && s.charAt(i + 1) == '\'' && s.charAt(i + 2) == '\'') {
+                        i += 2; // loop will do one more i++, arriving at i+3
+                        break;
+                    }
+                    i++;
+                }
+                continue;
+            }
             if (c == '\'') { inSingle = true; continue; }
             if (c == '"') { inDouble = true; continue; }
             if (c == '[' || c == '(') depth++;
@@ -1113,6 +1994,12 @@ public final class GroovyToYamlConverter {
 
     static boolean needsQuoting(String s) {
         if (s.isEmpty()) return true;
+        // Control chars (newline, tab, carriage return) MUST be quoted so the YAML scalar
+        // does not span multiple lines or break parsing.
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\t') return true;
+        }
         return s.contains(":") || s.contains("#") || s.contains("{") || s.contains("}")
             || s.contains("[") || s.contains("]") || s.contains(",") || s.contains("&")
             || s.contains("*") || s.contains("?") || s.contains("|") || s.contains("!")
@@ -1122,8 +2009,51 @@ public final class GroovyToYamlConverter {
     }
 
     static String yamlQuote(String s) {
-        // Prefer double quotes, escape inner double quotes
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        // Prefer double quotes. In a YAML double-quoted scalar, control chars MUST be encoded
+        // as escape sequences; literal newlines would terminate the scalar.
+        StringBuilder sb = new StringBuilder(s.length() + 2);
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '"':  sb.append("\\\""); break;
+                case '\n': sb.append("\\n");  break;
+                case '\r': sb.append("\\r");  break;
+                case '\t': sb.append("\\t");  break;
+                default:   sb.append(c);
+            }
+        }
+        sb.append('"');
+        return sb.toString();
+    }
+
+    /**
+     * Decodes the standard escape sequences that appear inside Groovy single- or double-quoted
+     * string literals: {@code \n}, {@code \r}, {@code \t}, {@code \'}, {@code \"}, {@code \\}.
+     * Unknown escapes are passed through verbatim. Triple-quoted strings are excluded by the
+     * caller (they preserve content as-is).
+     */
+    static String decodeGroovyEscapes(String s) {
+        if (s == null || s.indexOf('\\') < 0) return s;
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) {
+                char next = s.charAt(i + 1);
+                switch (next) {
+                    case 'n':  sb.append('\n'); i++; continue;
+                    case 'r':  sb.append('\r'); i++; continue;
+                    case 't':  sb.append('\t'); i++; continue;
+                    case '\'': sb.append('\''); i++; continue;
+                    case '"':  sb.append('"');  i++; continue;
+                    case '\\': sb.append('\\'); i++; continue;
+                    default: sb.append(c); continue;
+                }
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     // -- String helpers -----------------------------------------------------
@@ -1132,13 +2062,14 @@ public final class GroovyToYamlConverter {
         if (s == null) return "";
         s = s.trim();
         if (s.length() >= 2) {
-            if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith("\"") && s.endsWith("\"")))
-                return s.substring(1, s.length() - 1);
-            // Triple quotes
+            // Triple quotes: preserve content verbatim (no escape decoding)
             if (s.startsWith("'''") && (s.endsWith("'''") || s.endsWith("'''.stripIndent()"))) {
                 int end = s.lastIndexOf("'''");
                 return s.substring(3, end);
             }
+            // Single- or double-quoted: decode standard Groovy escape sequences
+            if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith("\"") && s.endsWith("\"")))
+                return decodeGroovyEscapes(s.substring(1, s.length() - 1));
         }
         return s;
     }
@@ -1153,7 +2084,11 @@ public final class GroovyToYamlConverter {
 
     private static final Pattern PAT_LIBRARY = Pattern.compile("'([^']+)'");
     private static final Pattern PAT_DEF_VAR = Pattern.compile("def\\s+(\\w+)\\s*=\\s*(.+)");
-    private static final Pattern PAT_FUNC_CALL = Pattern.compile("^(\\w+)\\((.*)\\)$");
+    private static final Pattern PAT_DEF_CLOSURE = Pattern.compile("def\\s+(\\w+)\\s*=\\s*\\{\\s*(.*?)\\s*->");
+    // Helper function definition: `def name(args) {` (no `=`)
+    private static final Pattern PAT_DEF_HELPER = Pattern.compile("^def\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*\\{\\s*$");
+    // DOTALL so '.*' matches newlines - needed for multi-line podTemplate(...) headers
+    private static final Pattern PAT_FUNC_CALL = Pattern.compile("^(\\w+)\\((.*)\\)$", Pattern.DOTALL);
     private static final Pattern PAT_BUILD_DISCARDER = Pattern.compile("^buildDiscarder\\(logRotator\\((.+)\\)\\)$");
     private static final Pattern PAT_STAGE_HEADER = Pattern.compile("stage\\(['\"](.+?)['\"]\\)");
     private static final Pattern PAT_SIMPLE_STEP = Pattern.compile("^(\\w+)\\s+['\"](.+?)['\"]$");
@@ -1162,4 +2097,5 @@ public final class GroovyToYamlConverter {
     private static final Pattern PAT_SINGLE_QUOTE_ARG = Pattern.compile("^'(.+?)'$");
     private static final Pattern PAT_DOUBLE_QUOTE_ARG = Pattern.compile("^\"(.+?)\"$");
     private static final Pattern PAT_DEF_CAPTURE = Pattern.compile("^def\\s+(\\w+)\\s*=\\s*(.+)$");
+    private static final Pattern PAT_DOCKER_INSIDE = Pattern.compile("^docker\\.image\\('([^']*)'\\)\\.inside\\((.*)\\)$");
 }

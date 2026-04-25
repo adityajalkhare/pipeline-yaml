@@ -75,6 +75,13 @@ public class IndentedWriter {
         }
     }
 
+    /** Writes multi-line text at column 0 (no current-indent prefix). Used for heredoc content. */
+    public void rawAtColumn0(String text) {
+        for (String rawLine : text.split("\n", -1)) {
+            pw.println(rawLine);
+        }
+    }
+
     private String indentString() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < level; i++) {

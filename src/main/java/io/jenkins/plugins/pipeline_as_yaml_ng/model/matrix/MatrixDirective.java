@@ -2,9 +2,11 @@ package io.jenkins.plugins.pipeline_as_yaml_ng.model.matrix;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.Stage;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.agent.Agent;
+import io.jenkins.plugins.pipeline_as_yaml_ng.model.when.WhenCondition;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * Represents the {@code matrix:} directive inside a stage.
@@ -38,13 +40,13 @@ public class MatrixDirective {
     private List<ExcludeContainer> excludes;
 
     @JsonProperty("when")
-    private Map<String, Object> when;
+    private WhenCondition when;
 
     @JsonProperty("agent")
-    private Map<String, Object> agent;
+    private Agent agent;
 
     @JsonProperty("stages")
-    private List<Map<String, Object>> stages;
+    private List<Stage> stages;
 
     public List<AxisContainer> getAxes() { return axes; }
     public void setAxes(List<AxisContainer> axes) { this.axes = axes; }
@@ -52,14 +54,14 @@ public class MatrixDirective {
     public List<ExcludeContainer> getExcludes() { return excludes; }
     public void setExcludes(List<ExcludeContainer> excludes) { this.excludes = excludes; }
 
-    public Map<String, Object> getWhen() { return when; }
-    public void setWhen(Map<String, Object> when) { this.when = when; }
+    public WhenCondition getWhen() { return when; }
+    public void setWhen(WhenCondition when) { this.when = when; }
 
-    public Map<String, Object> getAgent() { return agent; }
-    public void setAgent(Map<String, Object> agent) { this.agent = agent; }
+    public Agent getAgent() { return agent; }
+    public void setAgent(Agent agent) { this.agent = agent; }
 
-    public List<Map<String, Object>> getStages() { return stages; }
-    public void setStages(List<Map<String, Object>> stages) { this.stages = stages; }
+    public List<Stage> getStages() { return stages; }
+    public void setStages(List<Stage> stages) { this.stages = stages; }
 
     // -----------------------------------------------------------------------
 

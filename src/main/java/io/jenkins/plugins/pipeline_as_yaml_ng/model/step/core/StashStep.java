@@ -28,10 +28,10 @@ public class StashStep extends Step {
     private String excludes;
 
     @JsonProperty("allowEmpty")
-    private boolean allowEmpty;
+    private Boolean allowEmpty;
 
     @JsonProperty("useDefaultExcludes")
-    private boolean useDefaultExcludes = true;
+    private Boolean useDefaultExcludes;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -42,11 +42,11 @@ public class StashStep extends Step {
     public String getExcludes() { return excludes; }
     public void setExcludes(String excludes) { this.excludes = excludes; }
 
-    public boolean isAllowEmpty() { return allowEmpty; }
-    public void setAllowEmpty(boolean allowEmpty) { this.allowEmpty = allowEmpty; }
+    public Boolean getAllowEmpty() { return allowEmpty; }
+    public void setAllowEmpty(Boolean allowEmpty) { this.allowEmpty = allowEmpty; }
 
-    public boolean isUseDefaultExcludes() { return useDefaultExcludes; }
-    public void setUseDefaultExcludes(boolean useDefaultExcludes) { this.useDefaultExcludes = useDefaultExcludes; }
+    public Boolean getUseDefaultExcludes() { return useDefaultExcludes; }
+    public void setUseDefaultExcludes(Boolean useDefaultExcludes) { this.useDefaultExcludes = useDefaultExcludes; }
 
     @Override
     public void accept(StepVisitor visitor) {
