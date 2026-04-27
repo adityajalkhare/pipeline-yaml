@@ -1,0 +1,194 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler"
+         xmlns:l="/lib/layout">
+  <l:layout title="YAML Pipeline Syntax" norefresh="true">
+    <l:header>
+      <link rel="stylesheet" href="${resURL}/plugin/pipeline-yaml/css/yaml-syntax.css" type="text/css" />
+    </l:header>
+    <l:main-panel>
+      <h1>YAML Pipeline Syntax</h1>
+
+      <p>
+        Use this reference to write YAML pipelines for the
+        <strong>YAML Pipeline</strong> plugin.
+        The Groovy
+        <a href="${rootURL}/pipeline-syntax">Pipeline Syntax / Snippet Generator</a>
+        is also available for Groovy snippets.
+      </p>
+      <p>
+        You can also try the <a href="${rootURL}/pipeline-yaml/">YAML Pipeline Tools</a>
+        page to view YAML schema, and convert, validate and preview YAML before committing.
+      </p>
+
+      <h2>Basic Pipeline Structure</h2>
+        <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent:
+    label: built-in
+  stages:
+    - stage: Build
+      steps:
+        - sh: mvn clean package
+    - stage: Test
+      steps:
+        - sh: mvn verify
+        - junit: 'target/surefire-reports/*.xml'
+  post:
+    always:
+      - echo: 'Pipeline finished'</pre>
+
+      <h2>Step Syntax Quick Reference</h2>
+      <table class="jenkins-table yaml-syntax-table">
+        <thead>
+          <tr>
+            <th>YAML</th>
+            <th>Generated Groovy</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>echo: hello</code></td>
+            <td><code>echo 'hello'</code></td>
+          </tr>
+          <tr>
+            <td><code>sh: mvn test</code></td>
+            <td><code>sh 'mvn test'</code></td>
+          </tr>
+          <tr>
+            <td><code>sh: { script: 'make', returnStatus: true, as: rc }</code></td>
+            <td><code>def rc = sh(script: 'make', returnStatus: true)</code></td>
+          </tr>
+          <tr>
+            <td><code>junit: '**/*.xml'</code></td>
+            <td><code>junit '**/*.xml'</code></td>
+          </tr>
+          <tr>
+            <td><code>archiveArtifacts: { artifacts: '*.jar', fingerprint: true }</code></td>
+            <td><code>archiveArtifacts artifacts: '*.jar', fingerprint: true</code></td>
+          </tr>
+          <tr>
+            <td><code>withCredentials: { bindings: [...], steps: [...] }</code></td>
+            <td><code>withCredentials([...]) { ... }</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Agent Types</h2>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent: any          # any available agent
+  stages:
+    - stage: Build
+      steps:
+        - sh: mvn package</pre>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent:
+    label: my-linux-node   # specific label
+  stages:
+    - stage: Build
+      steps:
+        - sh: make</pre>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent:
+    docker:
+      image: maven:3-jdk-11
+      args: '-v /tmp:/tmp'
+  stages:
+    - stage: Build
+      steps:
+        - sh: mvn package</pre>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent:
+    kubernetes:
+      yaml: |
+        apiVersion: v1
+        kind: Pod
+        spec:
+          containers:
+            - name: maven
+              image: maven:3-jdk-11
+  stages:
+    - stage: Build
+      steps:
+        - sh: mvn package</pre>
+
+      <h2>When Conditions</h2>
+      <p>
+        <code>when:</code> is a stage-level directive. The stage only runs if the condition is true.
+      </p>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent: any
+  stages:
+    - stage: Deploy Main
+      when:
+        branch: main
+      steps:
+        - sh: ./deploy.sh
+
+    - stage: Patch Release
+      when:
+        allOf:
+          - branch: release/*
+          - not:
+              branch: release/legacy
+      steps:
+        - sh: ./patch.sh
+
+    - stage: Tag Build
+      when:
+        anyOf:
+          - tag: 'v*'
+          - expression: "params.FORCE_DEPLOY == 'true'"
+      steps:
+        - sh: ./release.sh</pre>
+
+      <h2>Parameters</h2>
+      <p>
+        <code>parameters:</code> is a pipeline-level directive. Values are available as <code>params.NAME</code>.
+      </p>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent: any
+  parameters:
+    - string: { name: VERSION, defaultValue: '1.0' }
+    - booleanParam: { name: DRY_RUN, defaultValue: false }
+    - choice: { name: ENV, choices: [dev, staging, prod] }
+    - text: { name: RELEASE_NOTES, defaultValue: '' }
+    - password: { name: SECRET, defaultValue: '' }
+  stages:
+    - stage: Build
+      steps:
+        - sh: echo "Building version ${params.VERSION} for ${params.ENV}"</pre>
+
+      <h2>Environment Variables</h2>
+      <p>
+        <code>environment:</code> can be set at the pipeline level (all stages) or inside a single stage.
+        Use <code>credentials:</code> to inject a Jenkins credential as a variable.
+      </p>
+      <pre class="yaml-syntax-code">schemaVersion: 1
+pipeline:
+  agent: any
+  environment:
+    APP_NAME: my-app
+    API_TOKEN:
+      credentials: my-cred-id
+  stages:
+    - stage: Build
+      steps:
+        - sh: echo "App is $APP_NAME"
+    - stage: Deploy
+      environment:
+        DEPLOY_ENV: production
+      steps:
+        - sh: ./deploy.sh $APP_NAME to $DEPLOY_ENV</pre>
+
+      <p>
+        <a href="${rootURL}/pipeline-syntax" target="_blank">Groovy Pipeline Syntax / Snippet Generator</a>
+      </p>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

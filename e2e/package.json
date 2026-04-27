@@ -1,5 +1,5 @@
 {
-  "name": "pipeline-as-yaml-ng-e2e",
+  "name": "pipeline-yaml-e2e",
   "private": true,
   "scripts": {
     "test": "npx playwright test",

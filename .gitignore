@@ -17,4 +17,4 @@ work/
 **yarn.lock
 .vscode
 manualtestdata/
-**/ManualRoundTripDriver.java
+**/manual/

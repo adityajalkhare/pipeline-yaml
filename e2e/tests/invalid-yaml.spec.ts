@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const JENKINS_URL = 'http://localhost:8080/jenkins';
-const PREVIEW_URL = `${JENKINS_URL}/pipeline-as-yaml-ng/`;
+const PREVIEW_URL = `${JENKINS_URL}/pipeline-yaml/`;
 const SS_DIR = 'test-results/invalid-yaml-screenshots';
 
 // ---------------------------------------------------------------------------

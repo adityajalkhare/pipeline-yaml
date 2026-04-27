@@ -1,0 +1,67 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler"
+         xmlns:l="/lib/layout">
+  <l:layout title="YAML Diff" norefresh="true">
+    <l:header>
+      <link rel="stylesheet" href="${resURL}/plugin/pipeline-yaml/css/yaml-diff.css" type="text/css" />
+    </l:header>
+    <st:include page="sidepanel.jelly" it="${it.run}"/>
+    <l:main-panel>
+      <h2 class="yaml-diff-heading">YAML Diff ${it.run.fullDisplayName}</h2>
+      <j:set var="rows" value="${it.diffRows}" />
+      <j:choose>
+        <j:when test="${rows != null and rows.size() > 0}">
+          <div class="yaml-diff-legend">
+            <span class="yaml-diff-legend-del">Removed</span>
+            <span class="yaml-diff-legend-add">Added</span>
+          </div>
+          <div class="yaml-diff-wrapper"
+               data-original-yaml="${it.originalYamlForDiff}"
+               data-replayed-yaml="${it.replayedYamlForDiff}">
+            <table class="yaml-diff-table">
+              <thead>
+                <tr>
+                  <th class="yaml-diff-num"></th>
+                  <th class="yaml-diff-code">
+                    Original
+                    <button type="button" id="btn-copy-original"
+                            class="jenkins-button jenkins-button--tertiary yaml-diff-copy-btn"
+                            title="Copy Original">
+                      <span class="yaml-copy-icon"><l:icon src="symbol-clipboard-outline plugin-ionicons-api"/></span>
+                      <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
+                    </button>
+                  </th>
+                  <th class="yaml-diff-num"></th>
+                  <th class="yaml-diff-code">
+                    Replayed
+                    <button type="button" id="btn-copy-replayed"
+                            class="jenkins-button jenkins-button--tertiary yaml-diff-copy-btn"
+                            title="Copy Replayed">
+                      <span class="yaml-copy-icon"><l:icon src="symbol-clipboard-outline plugin-ionicons-api"/></span>
+                      <span class="yaml-copied-icon"><l:icon src="symbol-checkmark-outline plugin-ionicons-api"/></span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <j:forEach var="row" items="${rows}">
+                  <tr>
+                    <td class="yaml-diff-num ${row.leftClass}">${row.leftNum > 0 ? row.leftNum : ''}</td>
+                    <td class="yaml-diff-code ${row.leftClass}"><code>${row.leftText}</code></td>
+                    <td class="yaml-diff-num ${row.rightClass}">${row.rightNum > 0 ? row.rightNum : ''}</td>
+                    <td class="yaml-diff-code ${row.rightClass}"><code>${row.rightText}</code></td>
+                  </tr>
+                </j:forEach>
+              </tbody>
+            </table>
+          </div>
+        </j:when>
+        <j:otherwise>
+          <l:notice title="No differences found" icon="symbol-checkmark-outline plugin-ionicons-api" />
+        </j:otherwise>
+      </j:choose>
+
+      <script src="${resURL}/plugin/pipeline-yaml/js/yaml-diff.js"></script>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

@@ -1,15 +1,15 @@
-# Pipeline As YAML - Next Generation
+# YAML Pipeline
 
-A Jenkins plugin that lets you define pipelines in YAML. Transpiles `Jenkinsfile.yaml` to Declarative Pipeline Groovy at runtime.
+A Jenkins plugin that lets you define Declarative pipelines in YAML. Transpiles `Jenkinsfile.yaml` to Pipeline Groovy at runtime, with cross-repo template inheritance and 1800+ auto-discovered plugin steps.
 
 ---
 
 ## Extending the Step Registry
 
-The plugin ships with ~80 built-in typed steps and auto-discovers every other installed plugin step via `StepDescriptor.all()`. For steps where you want richer YAML schema (custom validation, named parameter types, IDE autocompletion), implement `YamlStepDescriptor`:
+The plugin auto-discovers every installed plugin step via `StepDescriptor.all()` and `DescribableModel`. For steps where you want richer YAML schema (custom validation, named parameter types, IDE autocompletion), implement `YamlStepDescriptor`:
 
 ```java
-import io.jenkins.plugins.pipeline_as_yaml_ng.registry.YamlStepDescriptor;
+import io.jenkins.plugins.pipeline.yaml.registry.YamlStepDescriptor;
 import hudson.Extension;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -40,6 +40,7 @@ Available overrides:
 - `getParamTypes()` - ordered map of param name to Java type, used for type coercion and schema generation
 - `getPrimaryParamName()` - if set, a bare string value maps to this param (e.g. `sh: 'echo hi'` maps to `script`)
 - `takesBlock()` - return `true` if the step accepts nested `steps:` (wrapper steps)
+- `getArgKinds()` - per-parameter `ArgKind` hints (`MAP`, `LIST`, etc.) that drive the generic converter paths without writing a typed visitor
 
-Note: the static JSON Schema served at `${JENKINS_URL}/pipeline-as-yaml-ng/schema` covers built-in typed steps only. Auto-discovered steps are valid at runtime but not listed in the offline schema file.
+The JSON Schema served at `${JENKINS_URL}/pipeline-yaml/schema` reflects all steps discovered on that controller. When accessed offline (no Jenkins), it falls back to a permissive static schema.
 

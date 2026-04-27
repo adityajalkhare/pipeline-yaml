@@ -33,12 +33,12 @@ async function createOrgFolder(page: Page, jobName: string) {
   await page.waitForURL(/\/configure$|\/config$/);
 }
 
-/** Select "Pipeline As Yaml - Next Gen" from the Pipeline definition dropdown. */
+/** Select "YAML Pipeline" from the Pipeline definition dropdown. */
 async function selectYamlDefinition(page: Page) {
   for (const sel of await page.locator('select').all()) {
     const html = await sel.innerHTML();
-    if (html.includes('Pipeline As Yaml')) {
-      await sel.selectOption({ label: 'Pipeline As Yaml - Next Gen' });
+    if (html.includes('YAML Pipeline')) {
+      await sel.selectOption({ label: 'YAML Pipeline' });
       await page.waitForTimeout(500);
       return;
     }

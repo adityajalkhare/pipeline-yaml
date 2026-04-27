@@ -1,6 +1,6 @@
 (function() {
   const head   = document.head;
-  const base   = (head.getAttribute('data-rooturl') || '') + '/pipeline-as-yaml-ng/';
+  const base   = (head.getAttribute('data-rooturl') || '') + '/pipeline-yaml/';
   const INDENT = '  ';
 
   // -- Tab switching --------------------------------------------------------

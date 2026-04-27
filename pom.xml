@@ -12,13 +12,13 @@
   </parent>
 
   <groupId>io.jenkins.plugins</groupId>
-  <artifactId>pipeline-as-yaml-ng</artifactId>
+  <artifactId>pipeline-yaml</artifactId>
   <version>${changelist}</version>
   <packaging>hpi</packaging>
 
-  <name>Pipeline As Yaml - Next Gen</name>
-  <description>YAML-native CI/CD for Jenkins. Declarative pipelines, scripted pipelines, and seed jobs from a single YAML schema. Typed steps, typed control flow, 1800+ auto-discovered steps.</description>
-  <url>https://github.com/jenkinsci/pipeline-as-yaml-ng-plugin</url>
+  <name>YAML Pipeline</name>
+  <description>YAML-native CI/CD for Jenkins. Declarative pipelines from a single YAML schema with cross-repo template inheritance, typed steps, and 1800+ auto-discovered plugin steps.</description>
+  <url>https://github.com/jenkinsci/pipeline-yaml-plugin</url>
 
   <licenses>
     <license>
@@ -28,9 +28,9 @@
   </licenses>
 
   <scm>
-    <connection>scm:git:https://github.com/jenkinsci/pipeline-as-yaml-ng-plugin.git</connection>
-    <developerConnection>scm:git:git@github.com:jenkinsci/pipeline-as-yaml-ng-plugin.git</developerConnection>
-    <url>https://github.com/jenkinsci/pipeline-as-yaml-ng-plugin</url>
+    <connection>scm:git:https://github.com/jenkinsci/pipeline-yaml-plugin.git</connection>
+    <developerConnection>scm:git:git@github.com:jenkinsci/pipeline-yaml-plugin.git</developerConnection>
+    <url>https://github.com/jenkinsci/pipeline-yaml-plugin</url>
     <tag>${scmTag}</tag>
   </scm>
 
