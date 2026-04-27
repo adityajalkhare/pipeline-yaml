@@ -68,7 +68,9 @@ public class YamlReplayCause extends Cause {
                 if (original != null) {
                     listener.getLogger().println(
                             (rebuilt ? "Rebuilt" : "Replayed") + " "
-                            + ModelHyperlinkNote.encodeTo(original));
+                            + ModelHyperlinkNote.encodeTo(
+                                    '/' + original.getUrl(),
+                                    "#" + originalNumber));
                     return;
                 }
             } catch (RuntimeException e) {
