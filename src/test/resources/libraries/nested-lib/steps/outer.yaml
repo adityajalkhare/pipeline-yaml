@@ -1,0 +1,7 @@
+steps:
+  - echo: "Before inner"
+  - use: platform/buildMaven
+    inputs:
+      jdk: "21"
+      goals: "clean package"
+  - echo: "After inner"

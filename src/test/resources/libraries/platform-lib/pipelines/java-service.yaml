@@ -1,0 +1,9 @@
+pipeline:
+  agent: any
+  stages:
+    - stage: "Build ${{ inputs.serviceName }}"
+      steps:
+        - sh: "mvn clean package -DserviceName=${{ inputs.serviceName }}"
+    - stage: Test
+      steps:
+        - sh: "mvn test"

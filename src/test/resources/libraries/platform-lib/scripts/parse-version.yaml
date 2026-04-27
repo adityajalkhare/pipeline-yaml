@@ -1,0 +1,3 @@
+script: |
+  def pom = readMavenPom file: pomFile
+  return "${pom.version}"

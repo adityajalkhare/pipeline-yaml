@@ -1,0 +1,7 @@
+stage: "Build ${{ inputs.artifactName }}"
+${{ if inputs.agent }}
+agent: ${{ inputs.agent }}
+${{ end }}
+steps:
+  - sh: "mvn clean package -DartifactId=${{ inputs.artifactName }}"
+  - echo: "Built ${{ inputs.artifactName }}"

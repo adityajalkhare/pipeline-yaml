@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+    YAML-native CI/CD for Jenkins. Define Declarative pipelines in YAML, with cross-repo
+    template inheritance (credentialed), and (coming soon) YAML shared libraries.
+</div>

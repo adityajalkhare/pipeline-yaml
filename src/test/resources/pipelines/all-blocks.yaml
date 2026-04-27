@@ -43,11 +43,33 @@ pipeline:
       registryCredentialsId: registry-creds
       alwaysPull: true
       reuseNode: false
+  options:
+    - timeout:
+        time: 60
+        unit: MINUTES
+    - retry: 2
+    - timestamps: true
+    - skipDefaultCheckout: true
+    - checkoutToSubdirectory: src
+    - preserveStashes:
+        buildCount: 3
+    - disableConcurrentBuilds: {}
+    - buildDiscarder:
+        numToKeep: 20
+        daysToKeep: 30
+        artifactNumToKeep: 5
+        artifactDaysToKeep: 7
+    - ansiColor:
+        colorMapName: xterm
+    - quietPeriod: 10
+    - disableResume: {}
+    - skipStagesAfterUnstable: {}
+    - newContainerPerStage: {}
   environment:
-    BUILD_ENV: production
-    API_URL: "https://api.example.com/${params.ENV}"
     API_TOKEN:
       credentials: my-api-token
+    API_URL: "https://api.example.com/${params.ENV}"
+    BUILD_ENV: production
     DEPLOY_KEY:
       credentials: deploy-ssh-key
   parameters:
@@ -74,28 +96,6 @@ pipeline:
         name: DEPLOY_SECRET
         defaultValue: ""
         description: Deployment secret
-  options:
-    - timeout:
-        time: 60
-        unit: MINUTES
-    - retry: 2
-    - timestamps: true
-    - skipDefaultCheckout: true
-    - checkoutToSubdirectory: src
-    - preserveStashes:
-        buildCount: 3
-    - disableConcurrentBuilds: {}
-    - buildDiscarder:
-        numToKeep: 20
-        daysToKeep: 30
-        artifactNumToKeep: 5
-        artifactDaysToKeep: 7
-    - ansiColor:
-        colorMapName: xterm
-    - quietPeriod: 10
-    - disableResume: {}
-    - skipStagesAfterUnstable: {}
-    - newContainerPerStage: {}
   triggers:
     - cron: "H/15 * * * *"
     - pollSCM: "H * * * *"
@@ -248,11 +248,11 @@ pipeline:
           steps:
             - echo: not on main
         - stage: When BeforeAgent
+          agent:
+            label: expensive-node
           when:
             branch: main
             beforeAgent: true
-          agent:
-            label: expensive-node
           steps:
             - echo: checked before allocating agent
         - stage: When BeforeInput
@@ -286,9 +286,9 @@ pipeline:
         - echo: "Released by ${APPROVED_BY} as tag ${RELEASE_TAG}"
     - stage: Stage Env And Tools
       environment:
-        STAGE_VAR: stage-value
         STAGE_TOKEN:
           credentials: stage-token-id
+        STAGE_VAR: stage-value
       tools:
         - maven: Maven 3.9
       options:

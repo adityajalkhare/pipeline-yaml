@@ -1,0 +1,3 @@
+steps:
+  - sh: "npm run lint -- --rules ${{ inputs.ruleset }}"
+  - echo: "Lint done"

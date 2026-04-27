@@ -12,6 +12,9 @@ work/
 **plan**
 .github
 **tmp**
+**gaps**
 **package-lock.json
 **yarn.lock
 .vscode
+manualtestdata/
+**/ManualRoundTripDriver.java

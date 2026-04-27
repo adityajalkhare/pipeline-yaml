@@ -1,0 +1,7 @@
+schemaVersion: 1
+name: bad-manifest
+version: "1.0.0"
+exports:
+  steps:
+    - name: traversal
+      file: ../../etc/passwd

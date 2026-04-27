@@ -1,0 +1,21 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:section title="YAML Shared Libraries">
+
+    <f:entry title="Library Recursion Limit" field="libraryRecursionLimit"
+        description="Maximum depth for nested use: directives (1-100).">
+      <f:number default="10" min="1" max="100" />
+    </f:entry>
+
+    <f:entry title="Trusted Library URLs"
+        description="Repository URLs whose script exports run outside the Groovy sandbox.">
+      <f:repeatableProperty field="trustedUrlEntries" minimum="0" add="Add Trusted URL" />
+    </f:entry>
+
+    <f:entry title="Global Libraries"
+        description="Pre-declared libraries available to all jobs without a per-job yamlLibraries: block.">
+      <f:repeatableProperty field="globalLibraries" minimum="0" add="Add Library" />
+    </f:entry>
+
+  </f:section>
+</j:jelly>

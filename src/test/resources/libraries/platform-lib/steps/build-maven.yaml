@@ -1,0 +1,3 @@
+steps:
+  - sh: "java -version"
+  - sh: "mvn ${{ inputs.goals }} -Djdk=${{ inputs.jdk }}"

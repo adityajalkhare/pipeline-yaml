@@ -1,0 +1,48 @@
+schemaVersion: 1
+name: platform-lib
+version: "1.4.0"
+description: Test platform library.
+maintainers:
+  - test@example.com
+
+exports:
+  steps:
+    - name: buildMaven
+      file: steps/build-maven.yaml
+      description: Build a Maven project.
+      inputs:
+        - name: jdk
+          type: string
+          default: "17"
+        - name: goals
+          type: string
+          default: "clean verify"
+
+  stages:
+    - name: build
+      file: stages/build.yaml
+      inputs:
+        - name: artifactName
+          type: string
+          required: true
+        - name: agent
+          type: string
+          required: false
+          default: ""
+
+  scripts:
+    - name: parseVersion
+      file: scripts/parse-version.yaml
+      returns: string
+      inputs:
+        - name: pomFile
+          type: string
+          default: "pom.xml"
+
+  pipelines:
+    - name: javaService
+      file: pipelines/java-service.yaml
+      inputs:
+        - name: serviceName
+          type: string
+          required: true

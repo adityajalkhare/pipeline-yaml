@@ -56,37 +56,25 @@
   </dependencyManagement>
 
   <dependencies>
+    <dependency>
+      <groupId>org.codehaus.groovy</groupId>
+      <artifactId>groovy-all</artifactId>
+      <scope>provided</scope>
+    </dependency>
     <!--
-      Jackson YAML / JSON - intentionally bundled. These are NOT provided by Jenkins
-      core or the plugin BOM, and are required for YAML parsing at plugin load time.
-      hpi.strictBundledArtifacts=true acknowledges this is a deliberate choice.
+      Jackson and SnakeYAML come from the Jenkins API-wrapper plugins (`jackson2-api`,
+      `snakeyaml-api`). The Jenkins BOM manages their versions; depending on the wrapper
+      plugins instead of the raw libs avoids version pinning AND ensures runtime classloader
+      isolation matches the rest of the Jenkins ecosystem. (We stay on jackson2-api because
+      `pipeline-model-definition` and the rest of the pipeline stack still use Jackson 2.)
     -->
     <dependency>
-      <groupId>com.fasterxml.jackson.dataformat</groupId>
-      <artifactId>jackson-dataformat-yaml</artifactId>
-      <version>2.17.2</version>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>jackson2-api</artifactId>
     </dependency>
     <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-databind</artifactId>
-      <version>2.17.2</version>
-    </dependency>
-    <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-core</artifactId>
-      <version>2.17.2</version>
-    </dependency>
-
-    <!--
-      SnakeYAML 2.x - intentionally bundled. We require 2.x for the alias expansion
-      depth limits and LoaderOptions that prevent YAML alias bomb attacks. Jenkins
-      core bundles an older SnakeYAML 1.x version under a different classloader,
-      so this does not conflict.
-    -->
-    <dependency>
-      <groupId>org.yaml</groupId>
-      <artifactId>snakeyaml</artifactId>
-      <version>2.3</version>
+      <groupId>io.jenkins.plugins</groupId>
+      <artifactId>snakeyaml-api</artifactId>
     </dependency>
 
     <!-- Jenkins Pipeline plugins - versions managed by BOM -->
@@ -112,17 +100,29 @@
       <optional>true</optional>
     </dependency>
     <dependency>
-      <groupId>org.jenkinsci.plugins</groupId>
-      <artifactId>pipeline-model-definition</artifactId>
-      <optional>true</optional>
-    </dependency>
-    <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>scm-api</artifactId>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins.workflow</groupId>
       <artifactId>workflow-scm-step</artifactId>
+    </dependency>
+
+    <!--
+      Phase 2.0 Converter spike: pipeline-model-definition ships
+      `org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter` which is the same
+      parser Jenkins itself uses to execute every Declarative Pipeline. We use it to
+      replace our hand-rolled Groovy <-> JSON layer for the body of `pipeline { ... }`.
+      Installed on >90% of Jenkins controllers, so `provided` is safe. 
+      Still removed the scope to avoid any risks.
+    -->
+    <dependency>
+      <groupId>org.jenkinsci.plugins</groupId>
+      <artifactId>pipeline-model-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkinsci.plugins</groupId>
+      <artifactId>pipeline-model-definition</artifactId>
     </dependency>
 
     <!-- Test dependencies -->
@@ -146,6 +146,141 @@
       <artifactId>pipeline-stage-step</artifactId>
       <scope>test</scope>
     </dependency>
+    <!--
+      Phase 5.4: Real plugin verification. These plugins are TEST-SCOPE only, so they
+      are NOT bundled into the .hpi artifact and are NOT runtime dependencies of this
+      plugin. They exist purely to feed the property-style round-trip sweep
+      (StepRegistryRoundTripTest) and the realPluginSteps_areDiscoveredWithZeroCodeChanges
+      assertion, which together prove that adding plugins requires ZERO code changes
+      in the converters or the registry beyond what DescribableModel + @Symbol /
+      MetaStep discovery already provides.
+
+      Mix of shapes deliberately covers both StepDescriptor-registered plugins and
+      MetaStep-adapted (Recorder / SimpleBuildStep / SimpleBuildWrapper) plugins:
+       - ws-cleanup     : cleanWs (SimpleBuildStep + @Symbol).
+       - ansicolor      : ansiColor (SimpleBuildWrapper + @Symbol).
+       - timestamper    : timestamps (SimpleBuildWrapper + @Symbol).
+       - junit          : junit (Recorder + @Symbol).
+       - htmlpublisher  : publishHTML (Recorder + @Symbol).
+       - pipeline-utility-steps : large StepDescriptor surface (readJSON, writeJSON,
+                                  readYaml, writeYaml, findFiles, sha256, zip, ...).
+       - http_request   : httpRequest (StepDescriptor with many named args).
+    -->
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>ws-cleanup</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>ansicolor</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>timestamper</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>pipeline-utility-steps</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>junit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>htmlpublisher</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>http_request</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!--
+      Phase 8a: Snippetizer-fallback verification. These plugins are deliberately obscure
+      and old, chosen to exercise shapes our curated emission can't handle:
+        - HeterogeneousObjectType describables that lack `@Symbol` (so the model falls
+          back to `$class:` notation),
+        - Deeply nested describables,
+        - Enum-typed parameters,
+        - Plugins that pre-date the @Symbol convention (introduced 2016/2017).
+      Three pre-2017 plugins (founded 2009-2014):
+        - groovy-postbuild (2009): `groovyPostBuild` with behavior MARK_*-style enum.
+        - description-setter (2009): `setBuildDescription`-style publisher (legacy).
+        - text-finder (2010): `findText` with regex + file pattern + nested behavior.
+      Three pre-2022 plugins (founded 2017-2021, post-@Symbol but with complex types):
+        - xunit (2014, 3.x rewrite 2020): `xunit` step, heterogeneous list of test tools.
+        - jacoco (2010): `jacoco` step, lots of optional fields.
+        - cobertura (2010, pipeline support 2017): `cobertura` step / publisher.
+      The realPluginSteps_areDiscoveredWithZeroCodeChanges-style assertion verifies the
+      registry sees their primary step name; the parity test exercises Snippetizer fallback.
+    -->
+    <dependency>
+      <groupId>org.jvnet.hudson.plugins</groupId>
+      <artifactId>groovy-postbuild</artifactId>
+      <version>302.vf65c646304b_a_</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>description-setter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>text-finder</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>xunit</artifactId>
+      <version>3.1.6</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>jacoco</artifactId>
+      <version>3.3.7</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>cobertura</artifactId>
+      <version>1.17</version>
+      <scope>test</scope>
+    </dependency>
+
+    <!--
+      Phase 2.0 Converter spike: extra Declarative-vocabulary plugins so
+      `Converter.scriptToPipelineDef` recognises the agent / tool / trigger / parameter
+      types our corpus uses. Test-scope only so they don't ship in the .hpi. Only
+      add plugins whose versions are managed by the Jenkins BOM (no manual pinning).
+
+      Spike measurement (April 26 2026, on a 204-Jenkinsfile corpus):
+        - Without these:                                    9.3% (AST parser baseline)
+        - With kubernetes + parameterized-scheduler (BOM):  91.2%
+        - Plus terraform/nodejs/file-params/bitbucket-pp/parameter-separator (PINNED): 93.1%
+      The +1.9 points from pinning 5 extra plugins is not worth the maintenance burden;
+      omitted on purpose. The corpus files using those types remain expected-failures
+      in the spike report (they parse cleanly in production Jenkins where the plugin
+      is installed).
+    -->
+    <dependency>
+      <groupId>org.csanchez.jenkins.plugins</groupId>
+      <artifactId>kubernetes</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>parameterized-scheduler</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <repositories>
@@ -161,4 +296,35 @@
       <url>https://repo.jenkins-ci.org/public/</url>
     </pluginRepository>
   </pluginRepositories>
+
+  <build>
+    <plugins>
+      <!--
+        JaCoCo coverage REPORT (no gate yet).
+        Generates target/site/jacoco/index.html on `mvn test`. The 65% enforce
+        rule is parked until the existing coverage baseline is measured and the
+        plugin's own packages are excluded from generated UI / Jelly noise.
+      -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.13</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
