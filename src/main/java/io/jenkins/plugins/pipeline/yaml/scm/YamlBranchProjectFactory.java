@@ -230,7 +230,7 @@ public class YamlBranchProjectFactory extends AbstractWorkflowBranchProjectFacto
                 io.jenkins.plugins.pipeline.yaml.definition.YamlParser parser =
                         new io.jenkins.plugins.pipeline.yaml.definition.YamlParser();
                 io.jenkins.plugins.pipeline.yaml.model.PipelineRoot root = parser.parse(content, baseDir);
-                String groovy = new io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter().generate(root);
+                String groovy = new io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter().generate(root);
                 // Execute as sandbox CPS pipeline
                 return new org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition(groovy, true)
                         .create(handle, listener, actions);

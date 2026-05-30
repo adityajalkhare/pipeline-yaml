@@ -13,13 +13,13 @@ import io.jenkins.plugins.pipeline.yaml.registry.ArgKind;
 import io.jenkins.plugins.pipeline.yaml.registry.StepRegistry;
 
 /**
- * Converts Declarative Pipeline Groovy (as emitted by {@link YamlToGroovyConverter})
+ * Converts Declarative Pipeline Groovy (as emitted by {@link DeclarativeForwardConverter})
  * back to the plugin's YAML format. Parses the deterministic output patterns
  * of the generator; this is NOT a general-purpose Groovy parser.
  */
-public final class GroovyToYamlConverter {
+public final class DeclarativeReverseConverter {
 
-    private GroovyToYamlConverter() {}
+    private DeclarativeReverseConverter() {}
 
     // -- Public entry point -------------------------------------------------
 
@@ -38,7 +38,7 @@ public final class GroovyToYamlConverter {
         if (pipelineStart < 0) {
         // No `pipeline { ... }` block found - try scripted pipeline parser.
             try {
-                return io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedGroovyToYamlConverter.parse(groovy);
+                return io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedReverseConverter.parse(groovy);
             } catch (IllegalArgumentException parseEx) {
                 // Neither declarative nor recognised scripted shape. Emit a safe sentinel.
                 return scriptedFallback(groovy, parseEx.getMessage());
@@ -304,7 +304,7 @@ public final class GroovyToYamlConverter {
      * symmetric input-side {@code YamlParser.convertLeadingTabs} tolerance (Rule 5).
      */
     static String yamlBlockScalarLine(String s) {
-        return GroovyParsingUtils.yamlBlockScalarLine(s);
+        return GroovyTextUtils.yamlBlockScalarLine(s);
     }
 
     /** Counts non-overlapping occurrences of {@code '''} in {@code s} (legacy single-flavour helper). */
@@ -335,12 +335,12 @@ public final class GroovyToYamlConverter {
 
     /** Returns true if the line has unbalanced parentheses or brackets (more open than close). */
     static boolean hasUnbalancedBrackets(String s) {
-        return GroovyParsingUtils.hasUnbalancedBrackets(s);
+        return GroovyTextUtils.hasUnbalancedBrackets(s);
     }
 
     /** Counts open-vs-close balance of {@code (}/{@code [} (positive = more opens), ignoring strings. */
     static int bracketBalance(String s) {
-        return GroovyParsingUtils.bracketBalance(s);
+        return GroovyTextUtils.bracketBalance(s);
     }
 
     /** Find line index where 'keyword {' appears at given indent level, starting from startLine. */
@@ -858,7 +858,7 @@ public final class GroovyToYamlConverter {
                     sb.append(pad).append("      logRotator:\n");
                     Map<String, String> args = parseNamedArgs(bd.group(1));
                     for (var e : args.entrySet()) {
-                        sb.append(pad).append("        ").append(e.getKey()).append(": ").append(GroovyParsingUtils.yamlValuePreservingType(e.getValue())).append("\n");
+                        sb.append(pad).append("        ").append(e.getKey()).append(": ").append(GroovyTextUtils.yamlValuePreservingType(e.getValue())).append("\n");
                     }
                     continue;
                 }
@@ -874,7 +874,7 @@ public final class GroovyToYamlConverter {
                         Map<String, String> params = parseNamedArgs(args);
                         for (var e : params.entrySet()) {
                             sb.append(pad).append("      ").append(e.getKey()).append(": ")
-                              .append(GroovyParsingUtils.yamlValuePreservingType(e.getValue())).append("\n");
+                              .append(GroovyTextUtils.yamlValuePreservingType(e.getValue())).append("\n");
                         }
                     } else {
                         // Positional scalar arg for options: emit compact form (e.g. retry: 2)
@@ -1677,7 +1677,7 @@ public final class GroovyToYamlConverter {
      *
      * Drives emission entirely from {@link io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.StepDescriptorEntry}
      * data: positional/named args, ArgKind, paramAliases (flat + dotted), listItemSymbols.
-     * This is the symmetric inverse of the forward path in {@link YamlToGroovyConverter}.
+     * This is the symmetric inverse of the forward path in {@link DeclarativeForwardConverter}.
      */
     private static boolean tryConvertWrapperArgsViaRegistry(String name, String args, StringBuilder sb, int indent) {
         StepRegistry.StepDescriptorEntry entry;
@@ -2105,7 +2105,7 @@ public final class GroovyToYamlConverter {
         if (defCapture.matches()) {
             String varName = defCapture.group(1);
             String rest = defCapture.group(2);
-            // Strip trailing .trim() added by YamlToGroovyConverter for returnStdout steps
+            // Strip trailing .trim() added by DeclarativeForwardConverter for returnStdout steps
             if (rest.endsWith(".trim()")) {
                 rest = rest.substring(0, rest.length() - ".trim()".length());
             }
@@ -2572,7 +2572,7 @@ public final class GroovyToYamlConverter {
                             sb.append(pad).append("      values:\n");
                             String vals = v.group(1);
                             for (String val : splitTopLevel(stripBrackets(vals), ',')) {
-                                sb.append(pad).append("        - ").append(GroovyParsingUtils.yamlValuePreservingType(val.trim())).append("\n");
+                                sb.append(pad).append("        - ").append(GroovyTextUtils.yamlValuePreservingType(val.trim())).append("\n");
                             }
                         }
                     }
@@ -2598,7 +2598,7 @@ public final class GroovyToYamlConverter {
                                 if (v.matches()) {
                                     sb.append(pad).append("          ").append(v.group(1)).append(":\n");
                                     for (String val : splitTopLevel(stripBrackets(v.group(2)), ',')) {
-                                        sb.append(pad).append("            - ").append(GroovyParsingUtils.yamlValuePreservingType(val.trim())).append("\n");
+                                        sb.append(pad).append("            - ").append(GroovyTextUtils.yamlValuePreservingType(val.trim())).append("\n");
                                     }
                                 }
                             }
@@ -2699,14 +2699,14 @@ public final class GroovyToYamlConverter {
         return result;
     }
 
-    // -- Named argument parsing (delegates to GroovyParsingUtils) -----------
+    // -- Named argument parsing (delegates to GroovyTextUtils) -----------
 
     static Map<String, String> parseNamedArgs(String args) {
-        return GroovyParsingUtils.parseNamedArgs(args);
+        return GroovyTextUtils.parseNamedArgs(args);
     }
 
     static int findFirstColon(String s) {
-        return GroovyParsingUtils.findFirstColon(s);
+        return GroovyTextUtils.findFirstColon(s);
     }
 
     static void convertNamedArgs(String args, StringBuilder sb, int indent) {
@@ -2720,42 +2720,42 @@ public final class GroovyToYamlConverter {
                 sb.append(pad).append(e.getKey()).append(":\n");
                 convertNamedArgs(nested.group(2), sb, indent + 2);
             } else {
-                sb.append(pad).append(e.getKey()).append(": ").append(GroovyParsingUtils.yamlValuePreservingType(val)).append("\n");
+                sb.append(pad).append(e.getKey()).append(": ").append(GroovyTextUtils.yamlValuePreservingType(val)).append("\n");
             }
         }
     }
 
     /** Split on delimiter, respecting balanced brackets/parens/quotes (including triple-quotes). */
     static List<String> splitTopLevel(String s, char delim) {
-        return GroovyParsingUtils.splitTopLevel(s, delim);
+        return GroovyTextUtils.splitTopLevel(s, delim);
     }
 
-    // -- YAML value formatting (delegates to GroovyParsingUtils) -------------
+    // -- YAML value formatting (delegates to GroovyTextUtils) -------------
 
     static String yamlValue(String s) {
-        return GroovyParsingUtils.yamlValue(s);
+        return GroovyTextUtils.yamlValue(s);
     }
 
     static boolean needsQuoting(String s) {
-        return GroovyParsingUtils.needsQuoting(s);
+        return GroovyTextUtils.needsQuoting(s);
     }
 
     static String yamlQuote(String s) {
-        return GroovyParsingUtils.yamlQuote(s);
+        return GroovyTextUtils.yamlQuote(s);
     }
 
     static String decodeGroovyEscapes(String s) {
-        return GroovyParsingUtils.decodeGroovyEscapes(s);
+        return GroovyTextUtils.decodeGroovyEscapes(s);
     }
 
-    // -- String helpers (delegates to GroovyParsingUtils) --------------------
+    // -- String helpers (delegates to GroovyTextUtils) --------------------
 
     static String stripQuotes(String s) {
-        return GroovyParsingUtils.stripQuotes(s);
+        return GroovyTextUtils.stripQuotes(s);
     }
 
     static String stripBrackets(String s) {
-        return GroovyParsingUtils.stripBrackets(s);
+        return GroovyTextUtils.stripBrackets(s);
     }
 
     // -- Compiled patterns --------------------------------------------------

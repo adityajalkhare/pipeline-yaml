@@ -15,7 +15,7 @@ import java.util.Set;
 /**
  * Converts Scripted Pipeline Groovy back to the plugin's YAML {@code scripted:} format.
  *
- * <p>Handles the deterministic output of {@link io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter}.
+ * <p>Handles the deterministic output of {@link io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter}.
  * Recognises:
  * <ul>
  *   <li>{@code node('label') { ... }} / {@code node { ... }} - top-level node wrapper</li>
@@ -29,9 +29,9 @@ import java.util.Set;
  * because reliable inverse mapping of arbitrary steps is complex. Typed step extraction
  * is handled for well-known shapes (sh, echo, etc.) by the declarative converter path.
  */
-public final class ScriptedGroovyToYamlConverter {
+public final class ScriptedReverseConverter {
 
-    private ScriptedGroovyToYamlConverter() {}
+    private ScriptedReverseConverter() {}
 
     // -- Step metadata for offline/test use (mirrors StepRegistry API) --------
 

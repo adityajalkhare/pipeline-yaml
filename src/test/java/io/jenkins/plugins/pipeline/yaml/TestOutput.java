@@ -1,7 +1,7 @@
 package io.jenkins.plugins.pipeline.yaml;
 
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedGroovyToYamlConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedReverseConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.Test;
@@ -40,7 +40,7 @@ public class TestOutput {
             + "        }\n"
             + "    }\n"
             + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         System.out.println("=== YAML OUTPUT ===");
         System.out.println(yaml);
         System.out.println("=== END YAML ===");
@@ -48,7 +48,7 @@ public class TestOutput {
         // Now test forward: YAML -> Groovy
         YamlParser parser = new YamlParser();
         PipelineRoot root = parser.parse(yaml);
-        ScriptedToGroovyConverter gen = new ScriptedToGroovyConverter();
+        ScriptedForwardConverter gen = new ScriptedForwardConverter();
         String regenerated = gen.generate(root);
         System.out.println("=== GROOVY OUTPUT ===");
         System.out.println(regenerated);

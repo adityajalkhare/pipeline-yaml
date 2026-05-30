@@ -20,7 +20,7 @@ import org.jenkinsci.plugins.workflow.flow.FlowExecution;
 import org.jenkinsci.plugins.workflow.flow.FlowExecutionOwner;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.steps.scm.GenericSCMStep;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -164,9 +164,9 @@ public class YamlFlowDefinition extends FlowDefinition {
         String groovy;
         try {
             if (root.getScripted() != null) {
-                groovy = new io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter().generate(root);
+                groovy = new io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter().generate(root);
             } else {
-                groovy = new YamlToGroovyConverter().generate(root);
+                groovy = new DeclarativeForwardConverter().generate(root);
             }
         } catch (Exception e) {
             throw failWithReplay(handle, yamlContent, "Groovy generation error", e, log);

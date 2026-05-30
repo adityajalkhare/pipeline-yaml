@@ -1,7 +1,7 @@
-package io.jenkins.plugins.pipeline.yaml;
+package io.jenkins.plugins.pipeline.yaml.integration;
 
-import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedGroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedReverseConverter;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
 public class Phase2ScriptedIntegrationTest {
 
     private final YamlParser parser = new YamlParser();
-    private final ScriptedToGroovyConverter gen = new ScriptedToGroovyConverter();
+    private final ScriptedForwardConverter gen = new ScriptedForwardConverter();
 
     private String groovy(String yaml) throws Exception {
         return gen.generate(parser.parse(yaml));
@@ -207,13 +207,13 @@ public class Phase2ScriptedIntegrationTest {
     }
 
     // ========================================================================
-    // Reverse converter: Groovy -> YAML (ScriptedGroovyToYamlConverter)
+    // Reverse converter: Groovy -> YAML (ScriptedReverseConverter)
     // ========================================================================
 
     @Test
     public void reverseConverter_basicNode_producesScriptedYaml() {
         String groovy = "node('linux') {\n  stage('Build') {\n    sh 'mvn package'\n  }\n}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "scripted:");
         assertContains(yaml, "stage: Build");
         assertContains(yaml, "agent: linux");
@@ -222,7 +222,7 @@ public class Phase2ScriptedIntegrationTest {
     @Test
     public void reverseConverter_bareNode_producesScriptedYaml() {
         String groovy = "node {\n  stage('Test') {\n    sh 'mvn test'\n  }\n}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "scripted:");
         assertContains(yaml, "stage: Test");
         // no agent label
@@ -232,7 +232,7 @@ public class Phase2ScriptedIntegrationTest {
     @Test
     public void reverseConverter_ifWrappedStage_producesWhenExpression() {
         String groovy = "node {\n  if (env.BRANCH_NAME == 'main') {\n    stage('Deploy') {\n      sh 'kubectl apply'\n    }\n  }\n}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "stage: Deploy");
         assertContains(yaml, "when:");
         assertContains(yaml, "expression:");
@@ -240,7 +240,7 @@ public class Phase2ScriptedIntegrationTest {
 
     @Test(expected = IllegalArgumentException.class)
     public void reverseConverter_noNodeCall_throws() {
-        ScriptedGroovyToYamlConverter.parse("echo 'not a scripted pipeline'\n");
+        ScriptedReverseConverter.parse("echo 'not a scripted pipeline'\n");
     }
 
     @Test
@@ -255,7 +255,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "    sh 'echo always'\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "post:");
         assertContains(yaml, "failure:");
         assertContains(yaml, "always:");
@@ -304,7 +304,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        this.sh(echo pipeline done)\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "scripted:");
         assertContains(yaml, "agent: linux");
         assertContains(yaml, "stage: Build");
@@ -340,7 +340,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "scripted:");
         assertContains(yaml, "agent: master");
         assertContains(yaml, "stage: Stash Workspace");
@@ -370,7 +370,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "init:");
         assertContains(yaml, "def agentLabel = params.agent");
         assertContains(yaml, "def isMac = agentLabel.contains('mac')");
@@ -392,7 +392,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        echo 'hello'\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "preamble:");
         assertContains(yaml, "def merge(Map a, Map b)");
         assertContains(yaml, "stage: Run");
@@ -410,7 +410,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "stage: Deploy");
         // Now typed: node block step with nested dir and sh
         assertContains(yaml, "node:");
@@ -434,7 +434,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "stage: Execute");
         // sh is now a typed step, and wrappers are peeled as options
         assertContains(yaml, "- sh: make test");
@@ -454,7 +454,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "stage: Integration Test");
         assertContains(yaml, "withCredentials");
         assertContains(yaml, "DB_PASS");
@@ -473,7 +473,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        sh './run.sh'\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "init:");
         assertContains(yaml, "currentBuild.displayName");
         assertContains(yaml, "stage: Run");
@@ -519,7 +519,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
 
         // Verify structure
         assertContains(yaml, "agent: master");
@@ -562,7 +562,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
 
         // Pre-node helper function in preamble
         assertContains(yaml, "preamble:");
@@ -635,7 +635,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        echo 'Done'\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "- sh: mvn clean package");
         assertContains(yaml, "- echo: Done");
         assertContains(yaml, "- checkout: scm");
@@ -650,7 +650,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        junit testResults: '**/surefire-reports/*.xml'\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "archiveArtifacts:");
         assertContains(yaml, "artifacts:");
         assertContains(yaml, "junit:");
@@ -665,7 +665,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "dir:");
         assertContains(yaml, "path: /opt/app");
         assertContains(yaml, "sh: make deploy");
@@ -681,7 +681,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        echo 'done'\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         // sh and echo typed, def x = ... is groovy fallback
         assertContains(yaml, "- sh: mvn package");
         assertContains(yaml, "- echo: done");
@@ -701,7 +701,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "options:");
         assertContains(yaml, "timeout:");
         assertContains(yaml, "time: 30");
@@ -721,7 +721,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "options:");
         // Order: timeout, timestamps, retry (outside-in)
         int timeoutPos = yaml.indexOf("timeout:");
@@ -740,7 +740,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         // timeout inside stage is a block step, NOT a top-level option
         assertNotContains(yaml, "options:");
         assertContains(yaml, "timeout:");
@@ -756,7 +756,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        cleanWs()\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         assertContains(yaml, "deleteDir: true");
         assertContains(yaml, "cleanWs: true");
     }
@@ -771,7 +771,7 @@ public class Phase2ScriptedIntegrationTest {
                 + "        }\n"
                 + "    }\n"
                 + "}\n";
-        String yaml = ScriptedGroovyToYamlConverter.parse(groovy);
+        String yaml = ScriptedReverseConverter.parse(groovy);
         // timeout wraps the stage from outside; should be captured as a pipeline option
         assertContains(yaml, "options:");
         assertContains(yaml, "timeout:");

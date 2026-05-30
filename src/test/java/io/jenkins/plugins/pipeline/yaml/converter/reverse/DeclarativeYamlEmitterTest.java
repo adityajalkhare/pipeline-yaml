@@ -14,12 +14,12 @@ import io.jenkins.plugins.pipeline.yaml.model.agent.Agent;
 
 /**
  * Happy-path tests for the typed-AST converter via
- * {@link ModelDefinitionGroovyWalker}. Verifies that
- * {@link GroovyToYamlConverter#convert(String)} dispatches through
+ * {@link DeclarativeYamlEmitter}. Verifies that
+ * {@link DeclarativeReverseConverter#convert(String)} dispatches through
  * the typed-AST walker, then renders YAML that loads cleanly back
  * through {@link YamlParser}.
  *
- * <p>Coverage subset (matches {@link ConverterModelMapper}):
+ * <p>Coverage subset (matches {@link DeclarativeAstToModel}):
  * agent any/none/label/node, single stage, multiple stages, sole-arg step,
  * named-arg step, parallel branches.
  *
@@ -43,7 +43,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         PipelineRoot root = parse(yaml);
 
         assertNotNull(root.getPipeline());
@@ -67,7 +67,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         PipelineRoot root = parse(yaml);
 
         assertEquals(Agent.Type.LABEL, root.getPipeline().getAgent().getType());
@@ -91,7 +91,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
+        String yaml = DeclarativeYamlEmitter.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         assertEquals(Agent.Type.NONE, root.getPipeline().getAgent().getType());
@@ -101,10 +101,10 @@ class ConverterForwardParserTest {
 
     @Test
     void scriptedFallback_whenNoPipelineBlock(JenkinsRule rule) {
-        // Top-level scripted (no pipeline { ... }) - Phase 2: ScriptedGroovyToYamlConverter parses it
+        // Top-level scripted (no pipeline { ... }) - Phase 2: ScriptedReverseConverter parses it
         // into a scripted: YAML block. The output must contain scripted: not a sentinel stage.
         String groovy = "node { sh 'hello' }\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         // Phase 2: node() is parsed into scripted: YAML
         assertTrue(yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"),
                 "expected scripted YAML or fallback, got:\n" + yaml);
@@ -138,7 +138,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
+        String yaml = DeclarativeYamlEmitter.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         assertNotNull(root.getPipeline().getAgent().getKubernetes(),
@@ -167,7 +167,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
+        String yaml = DeclarativeYamlEmitter.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         String inheritFrom = root.getPipeline().getAgent().getKubernetes().getInheritFrom();

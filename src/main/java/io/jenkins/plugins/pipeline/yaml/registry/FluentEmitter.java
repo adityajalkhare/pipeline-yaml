@@ -17,9 +17,9 @@ import java.util.regex.Pattern;
  * plugin's {@code GlobalVariable}. Drives both directions:
  *
  * <ul>
- *   <li>{@code YamlToGroovyConverter} consults {@link #forStep(String)} during
+ *   <li>{@code DeclarativeForwardConverter} consults {@link #forStep(String)} during
  *       {@code visitGeneric} and emits {@code receiver.m1(arg).m2(arg) { body }}.</li>
- *   <li>{@code GroovyToYamlConverter} consults {@link #matchHeader(String)} when parsing a
+ *   <li>{@code DeclarativeReverseConverter} consults {@link #matchHeader(String)} when parsing a
  *       block header and converts the matched chain back to {@code - stepName: { ... }}.</li>
  * </ul>
  *

@@ -92,9 +92,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * <p>Per Rule 6: the mapper does NOT branch on step names. Step shape is derived
  * from the {@link ModelASTArgumentList} subtype produced by the AST walker.
  */
-final class ConverterModelMapper {
+final class DeclarativeAstToModel {
 
-    private ConverterModelMapper() {}
+    private DeclarativeAstToModel() {}
 
     /** Reused mapper for converting raw closure-map vars into typed agent POJOs. */
     private static final ObjectMapper POJO_MAPPER = new ObjectMapper();
@@ -406,7 +406,7 @@ final class ConverterModelMapper {
      *       Groovy GString {@code ${...}} (single-brace);</li>
      *   <li>is the same convention GitHub Actions / Azure Pipelines use, so
      *       authors editing the YAML by hand recognise it;</li>
-     *   <li>is detected by the reverse {@code YamlToGroovyConverter} path,
+     *   <li>is detected by the reverse {@code DeclarativeForwardConverter} path,
      *       which emits the body verbatim as Groovy source instead of as a
      *       quoted string literal, preserving runtime evaluation semantics.</li>
      * </ul>
@@ -447,12 +447,12 @@ final class ConverterModelMapper {
      *   <li>Literal value ({@link ModelASTValue}, possibly a GString expression)
      *       passes through as the raw {@code Object} from {@link ModelASTValue#getValue()}.
      *       The YAML serializer renders it as a scalar; the reverse path
-     *       ({@code YamlToGroovyConverter.writeEnvironment}) wraps it back in
+     *       ({@code DeclarativeForwardConverter.writeEnvironment}) wraps it back in
      *       quotes / GString as appropriate.</li>
      *   <li>{@code credentials('id')} ({@link ModelASTInternalFunctionCall}
      *       with {@code name=="credentials"}) maps to {@code {credentials: id}}
      *       per the established YAML grammar (see
-     *       {@code YamlToGroovyConverter.writeEnvironment} cred branch).</li>
+     *       {@code DeclarativeForwardConverter.writeEnvironment} cred branch).</li>
      *   <li>Any other internal function call (rare in declarative environment
      *       blocks) is rendered via {@link ModelASTInternalFunctionCall#toGroovy()}
      *       as a string fallback. Tagged as
@@ -503,7 +503,7 @@ final class ConverterModelMapper {
      * routes known keys ({@code string}, {@code booleanParam}, {@code choice},
      * {@code text}, {@code password}) to typed kinds at deserialization time
      * regardless of how we serialize them, so we don't need per-type branches
-     * here. The reverse converter ({@code YamlToGroovyConverter.writeParameters})
+     * here. The reverse converter ({@code DeclarativeForwardConverter.writeParameters})
      * handles both typed and UNKNOWN kinds for the Groovy emit side.
      */
     private static List<ParameterDefinition> mapParameters(ModelASTBuildParameters block) {
@@ -926,7 +926,7 @@ final class ConverterModelMapper {
         Map<String, Object> props = new LinkedHashMap<>();
         if (call == null || call.getArgs() == null || call.getArgs().isEmpty()) return props;
         List<ModelASTMethodArg> args = call.getArgs();
-        // Single positional value → "value" key (matches YamlToGroovyConverter
+        // Single positional value → "value" key (matches DeclarativeForwardConverter
         // UNKNOWN unwrap convention for cron('...'), upstream('foo'), etc.).
         if (args.size() == 1 && args.get(0) instanceof ModelASTValue v) {
             props.put("value", unwrapValue(v));

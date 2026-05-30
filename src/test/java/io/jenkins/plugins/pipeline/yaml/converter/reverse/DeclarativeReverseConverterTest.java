@@ -1,19 +1,18 @@
-package io.jenkins.plugins.pipeline.yaml;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 /**
- * Tests for GroovyToYamlConverter: verifies round-trip YAML -> Groovy -> YAML.
+ * Tests for DeclarativeReverseConverter: verifies round-trip YAML -> Groovy -> YAML.
  */
-public class GroovyToYamlConverterTest {
+public class DeclarativeReverseConverterTest {
 
     private final YamlParser parser = new YamlParser();
-    private final YamlToGroovyConverter gen = new YamlToGroovyConverter();
+    private final DeclarativeForwardConverter gen = new DeclarativeForwardConverter();
 
     private String groovy(String yaml) throws Exception {
         return gen.generate(parser.parse(yaml));
@@ -22,7 +21,7 @@ public class GroovyToYamlConverterTest {
     /** Convert Groovy back to YAML, then verify the YAML parses and produces Groovy. */
     private void assertRoundTrip(String yaml) throws Exception {
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertNotNull("Converted YAML should not be null", yamlBack);
         assertTrue("Converted YAML must contain pipeline:", yamlBack.contains("pipeline:"));
         // Parse back to verify it's valid YAML that our parser accepts
@@ -46,7 +45,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_agentLabel() throws Exception {
         String yaml = "pipeline:\n  agent:\n    label: linux\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("label:"));
         assertTrue(yamlBack, yamlBack.contains("linux"));
     }
@@ -66,7 +65,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_environment() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  environment:\n    APP: myapp\n    VERSION: \"1.0\"\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("environment:"));
         assertTrue(yamlBack, yamlBack.contains("APP:"));
     }
@@ -74,7 +73,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_environmentCredentials() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  environment:\n    SECRET:\n      credentials: my-secret\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("credentials:"));
         assertTrue(yamlBack, yamlBack.contains("my-secret"));
     }
@@ -84,7 +83,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_parameters() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  parameters:\n    - string:\n        name: VERSION\n        defaultValue: \"1.0\"\n    - booleanParam:\n        name: SKIP_TESTS\n        defaultValue: false\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("parameters:"));
         assertTrue(yamlBack, yamlBack.contains("string:"));
         assertTrue(yamlBack, yamlBack.contains("VERSION"));
@@ -94,7 +93,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_choiceParam() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  parameters:\n    - choice:\n        name: ENV\n        choices:\n          - dev\n          - staging\n          - prod\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("choice:"));
         assertTrue(yamlBack, yamlBack.contains("dev"));
     }
@@ -104,7 +103,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_options() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  options:\n    - timeout:\n        time: 30\n        unit: MINUTES\n    - timestamps: true\n    - retry: 3\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("options:"));
         assertTrue(yamlBack, yamlBack.contains("timeout:"));
         assertTrue(yamlBack, yamlBack.contains("timestamps:"));
@@ -115,7 +114,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_triggers() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  triggers:\n    - cron: H/15 * * * *\n    - pollSCM: H * * * *\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("triggers:"));
         assertTrue(yamlBack, yamlBack.contains("cron:"));
         assertTrue(yamlBack, yamlBack.contains("pollSCM:"));
@@ -143,7 +142,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_stepsWithNamedParams() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - archiveArtifacts:\n            artifacts: \"target/*.jar\"\n            allowEmptyArchive: true\n        - junit:\n            testResults: \"**/surefire-reports/*.xml\"\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("archiveArtifacts:"));
         assertTrue(yamlBack, yamlBack.contains("junit:"));
     }
@@ -161,7 +160,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_scriptBlock() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - script: |\n            def x = 1\n            echo x\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("script:"));
     }
 
@@ -170,7 +169,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_whenBranch() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      when:\n        branch: main\n      steps:\n        - sh: deploy.sh\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("when:"));
         assertTrue(yamlBack, yamlBack.contains("branch:"));
         assertTrue(yamlBack, yamlBack.contains("main"));
@@ -186,7 +185,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_post() throws Exception {
         String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - sh: build.sh\n  post:\n    always:\n      - echo: done\n    failure:\n      - echo: failed\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("post:"));
         assertTrue(yamlBack, yamlBack.contains("always:"));
         assertTrue(yamlBack, yamlBack.contains("failure:"));
@@ -199,7 +198,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue("Groovy must contain checkout(", groovyOut.contains("checkout("));
         assertTrue("Groovy must contain $class", groovyOut.contains("'$class': 'GitSCM'"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("checkout:"));
         assertTrue(yamlBack, yamlBack.contains("$class"));
         assertTrue(yamlBack, yamlBack.contains("GitSCM"));
@@ -209,7 +208,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void direct_simpleAgentAny() {
         String groovy = "pipeline {\n    agent any\n    stages {\n        stage('Build') {\n            steps {\n                sh 'mvn package'\n            }\n        }\n    }\n}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("agent: any"));
         assertTrue(yaml, yaml.contains("- stage: Build"));
         assertTrue(yaml, yaml.contains("- sh: mvn package"));
@@ -217,7 +216,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void direct_multipleSteps() {
         String groovy = "pipeline {\n    agent any\n    stages {\n        stage('Test') {\n            steps {\n                echo 'Running tests'\n                sh 'mvn test'\n                junit(testResults: '**/surefire-reports/*.xml', allowEmptyResults: true)\n            }\n        }\n    }\n}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("- echo: Running tests"));
         assertTrue(yaml, yaml.contains("- sh: mvn test"));
         assertTrue(yaml, yaml.contains("- junit:"));
@@ -225,14 +224,14 @@ public class GroovyToYamlConverterTest {
     }
 
     @Test public void direct_emptyInput_throws() {
-        assertThrows(IllegalArgumentException.class, () -> GroovyToYamlConverter.convert(""));
-        assertThrows(IllegalArgumentException.class, () -> GroovyToYamlConverter.convert(null));
+        assertThrows(IllegalArgumentException.class, () -> DeclarativeReverseConverter.convert(""));
+        assertThrows(IllegalArgumentException.class, () -> DeclarativeReverseConverter.convert(null));
     }
 
     @Test public void direct_noPipelineBlock_softFallback() {
         // Phase 2: scripted pipelines (no `pipeline { ... }` block) are now parsed
-        // into a scripted: YAML block via ScriptedGroovyToYamlConverter instead of a sentinel.
-        String yaml = GroovyToYamlConverter.convert("node { sh 'hello' }");
+        // into a scripted: YAML block via ScriptedReverseConverter instead of a sentinel.
+        String yaml = DeclarativeReverseConverter.convert("node { sh 'hello' }");
         // Phase 2: output is scripted: YAML, not the old sentinel
         assertTrue(yaml, yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"));
     }
@@ -257,7 +256,7 @@ public class GroovyToYamlConverterTest {
     @Test public void roundTrip_allBlocks() throws Exception {
         // The exhaustive all-blocks.yaml covers all supported YAML features.
         // Many Phase-1 wrapper steps and complex when conditions are not yet reverse-convertible
-        // by GroovyToYamlConverter (see gaps.md GAP-05 through GAP-11).
+        // by DeclarativeReverseConverter (see gaps.md GAP-05 through GAP-11).
         // This test asserts the one-way path (YAML -> Groovy) is complete and produces valid output.
         String yaml = new String(getClass().getResourceAsStream("/pipelines/all-blocks.yaml").readAllBytes());
         String groovyOut = groovy(yaml);
@@ -290,7 +289,7 @@ public class GroovyToYamlConverterTest {
             "        }\n" +
             "    }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("docker:"));
         assertTrue(yaml, yaml.contains("image:") && yaml.contains("maven:3.8"));
     }
@@ -307,7 +306,7 @@ public class GroovyToYamlConverterTest {
             "        }\n" +
             "    }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("docker:"));
         assertTrue(yaml, yaml.contains("image:") && yaml.contains("maven:3.8"));
         assertTrue(yaml, yaml.contains("args:") && yaml.contains("-v /tmp:/tmp"));
@@ -330,7 +329,7 @@ public class GroovyToYamlConverterTest {
             "      steps:\n" +
             "        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("properties:"));
         assertTrue(yamlBack, yamlBack.indexOf("properties:") < yamlBack.indexOf("pipeline:"));
         assertTrue(yamlBack, yamlBack.contains("buildDiscarder:"));
@@ -353,7 +352,7 @@ public class GroovyToYamlConverterTest {
             "      steps:\n" +
             "        - echo: hi\n";
         String groovyOut = groovy(yaml);
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("vars:"));
         assertTrue(yamlBack, yamlBack.contains("APP_NAME:"));
         assertTrue(yamlBack, yamlBack.indexOf("vars:") < yamlBack.indexOf("pipeline:"));
@@ -436,7 +435,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("if (params.DEBUG)"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- if:"));
         assertTrue(yamlBack, yamlBack.contains("params.DEBUG"));
     }
@@ -459,7 +458,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("if (params.PROD)"));
         assertTrue(groovyOut, groovyOut.contains("} else {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- if:"));
         assertTrue(yamlBack, yamlBack.contains("params.PROD"));
         assertTrue(yamlBack, yamlBack.contains("else:"));
@@ -488,7 +487,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} else if (params.ENV == 'staging')"));
         assertTrue(groovyOut, groovyOut.contains("} else {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- if:"));
         assertTrue(yamlBack, yamlBack.contains("elseIf:"));
         assertTrue(yamlBack, yamlBack.contains("params.ENV"));
@@ -515,7 +514,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("try {"));
         assertTrue(groovyOut, groovyOut.contains("} catch (err) {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- try:"));
         assertTrue(yamlBack, yamlBack.contains("variable: err"));
     }
@@ -537,7 +536,7 @@ public class GroovyToYamlConverterTest {
             "    }\n" +
             "  }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovySrc);
+        String yaml = DeclarativeReverseConverter.convert(groovySrc);
         assertTrue(yaml, yaml.contains("type: IOException"));
         assertTrue(yaml, yaml.contains("variable: e"));
         assertFalse("should not put 'IOException e' as variable", yaml.contains("variable: IOException"));
@@ -565,7 +564,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} catch (e) {"));
         assertTrue(groovyOut, groovyOut.contains("} finally {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- try:"));
         assertTrue(yamlBack, yamlBack.contains("variable: e"));
         assertTrue(yamlBack, yamlBack.contains("finally:"));
@@ -588,7 +587,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("while (counter < 10)"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- while:"));
         assertTrue(yamlBack, yamlBack.contains("counter"));
     }
@@ -611,7 +610,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("services.each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
@@ -635,7 +634,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("params.SRVC.tokenize(',').each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
@@ -657,7 +656,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("['api', 'ui', 'worker'].each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
@@ -681,7 +680,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("params.SVC.tokenize('|').each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
@@ -705,7 +704,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("env.MODULES.tokenize(':').each { m ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: m"));
     }
@@ -728,7 +727,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("['api', 'web'].each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("stage(\"Deploy ${svc}\")"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:") || yamlBack.contains("each:"));
     }
 
@@ -749,7 +748,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("services.each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
@@ -770,7 +769,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains(".each { it ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- each:"));
         assertTrue(yamlBack, yamlBack.contains("as: it"));
     }
@@ -798,7 +797,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("['v1', 'v2'].each { ver ->"));
         assertTrue(groovyOut, groovyOut.contains("stage(\"Deploy ${svc}-${ver}\")"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("each:"));
     }
 
@@ -833,7 +832,7 @@ public class GroovyToYamlConverterTest {
             "        - echo: hi\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("beforeInput true"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("beforeInput: true"));
         assertTrue(yamlBack, yamlBack.contains("branch: main"));
     }
@@ -862,7 +861,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("case 'dev':"));
         assertTrue(groovyOut, groovyOut.contains("case 'prod':"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- switch:"));
         assertTrue(yamlBack, yamlBack.contains("params.ENV"));
     }
@@ -887,7 +886,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("switch (params.REGION)"));
         assertTrue(groovyOut, groovyOut.contains("default:"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- switch:"));
         assertTrue(yamlBack, yamlBack.contains("params.REGION"));
     }
@@ -934,7 +933,7 @@ public class GroovyToYamlConverterTest {
             "        }\n" +
             "    }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("- switch:"));
         assertTrue(yaml, yaml.contains("case: staging"));
         assertTrue(yaml, yaml.contains("case: preprod"));
@@ -972,7 +971,7 @@ public class GroovyToYamlConverterTest {
             "        }\n" +
             "    }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("case: prod"));
         assertTrue(yaml, yaml.contains("deploy-prod.sh"));
         assertTrue(yaml, yaml.contains("case: dev"));
@@ -1014,7 +1013,7 @@ public class GroovyToYamlConverterTest {
             "        }\n" +
             "    }\n" +
             "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("case: prod"));
         assertTrue(yaml, yaml.contains("case: staging"));
         assertTrue(yaml, yaml.contains("case: preprod"));
@@ -1085,7 +1084,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: use-creds.sh\n";
         String groovyOut = groovy(yamlIn);
         assertTrue(groovyOut, groovyOut.contains("withCredentials("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withCredentials:"));
         assertTrue(yamlBack, yamlBack.contains("bindings:"));
         assertTrue(yamlBack, yamlBack.contains("string:"));
@@ -1108,7 +1107,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: build.sh\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("node('linux')"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- node:"));
         assertTrue(yamlBack, yamlBack.contains("label: linux"));
         assertFalse("must not emit path: for node", yamlBack.contains("path: linux"));
@@ -1131,7 +1130,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: git clone git@github.com:org/repo.git\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("sshagent("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- sshagent:"));
         assertTrue(yamlBack, yamlBack.contains("credentials:"));
         assertTrue(yamlBack, yamlBack.contains("- my-ssh-key"));
@@ -1151,7 +1150,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: build.sh\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("ansiColor("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- ansiColor:"));
         assertTrue(yamlBack, yamlBack.contains("colorMapName: xterm"));
         assertFalse("must not emit path: for ansiColor", yamlBack.contains("path: xterm"));
@@ -1173,7 +1172,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: mvn deploy\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("configFileProvider("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- configFileProvider:"));
         assertTrue(yamlBack, yamlBack.contains("managedFiles:"));
         assertTrue(yamlBack, yamlBack.contains("fileId: settings-xml"));
@@ -1193,7 +1192,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: build.sh\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("timestamps"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- timestamps:"));
         assertTrue(yamlBack, yamlBack.contains("steps:"));
     }
@@ -1212,7 +1211,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: go build\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("container('golang')"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- container:"));
         assertTrue(yamlBack, yamlBack.contains("name: golang"));
         assertFalse("must not emit path: for container", yamlBack.contains("path: golang"));
@@ -1232,7 +1231,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: run-checks.sh\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("withChecks("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withChecks:"));
         assertTrue(yamlBack, yamlBack.contains("name:"));
         assertFalse("must not emit path: for withChecks", yamlBack.contains("path:"));
@@ -1253,7 +1252,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("docker.image("));
         assertTrue(groovyOut, groovyOut.contains(".inside("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withDockerContainer:"));
         assertTrue(yamlBack, yamlBack.contains("image:"));
         assertTrue(yamlBack, yamlBack.contains("maven"));
@@ -1275,7 +1274,7 @@ public class GroovyToYamlConverterTest {
             "              - sh: docker push myimage\n";
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("withDockerRegistry("));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withDockerRegistry:"));
         assertTrue(yamlBack, yamlBack.contains("url:"));
         assertTrue(yamlBack, yamlBack.contains("credentialsId:"));
@@ -1298,7 +1297,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("warnError("));
         assertTrue(groovyOut, groovyOut.contains("This step may fail"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- warnError:"));
         assertTrue(yamlBack, yamlBack.contains("message:"));
         assertTrue(yamlBack, yamlBack.contains("This step may fail"));
@@ -1323,7 +1322,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("warnError("));
         assertTrue(groovyOut, groovyOut.contains("This step may fail"));
         assertTrue(groovyOut, groovyOut.contains("catchInterruptions: false"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- warnError:"));
         assertTrue("message must be present after converter (was lost before fix)",
                    yamlBack.contains("message:"));
@@ -1348,7 +1347,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("withMaven("));
         assertTrue(groovyOut, groovyOut.contains("maven:"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withMaven:"));
         assertTrue(yamlBack, yamlBack.contains("maven:"));
         assertTrue(yamlBack, yamlBack.contains("jdk:"));
@@ -1371,7 +1370,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("lock("));
         assertTrue(groovyOut, groovyOut.contains("resource:"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- lock:"));
         assertTrue(yamlBack, yamlBack.contains("resource:"));
         assertTrue(yamlBack, yamlBack.contains("deploy-slot"));
@@ -1393,7 +1392,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("lock("));
         assertTrue(groovyOut, groovyOut.contains("label:"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- lock:"));
         assertTrue(yamlBack, yamlBack.contains("label:"));
         assertTrue(yamlBack, yamlBack.contains("gpu-node"));
@@ -1414,7 +1413,7 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         assertTrue(groovyOut, groovyOut.contains("withSonarQubeEnv("));
         assertTrue(groovyOut, groovyOut.contains("SonarQube"));
-        String yamlBack = GroovyToYamlConverter.convert(groovyOut);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("- withSonarQubeEnv:"));
         assertTrue(yamlBack, yamlBack.contains("installationName:"));
         assertTrue(yamlBack, yamlBack.contains("SonarQube"));

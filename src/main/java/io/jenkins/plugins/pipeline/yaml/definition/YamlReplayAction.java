@@ -163,7 +163,7 @@ public class YamlReplayAction implements RunAction2 {
         try {
             YamlParser parser = new YamlParser();
             var root = parser.parse(editedYaml);
-            var generator = new io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter();
+            var generator = new io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter();
             generator.generate(root);
         } catch (YamlParseException e) {
             req.setAttribute("errorMessage", "YAML parse error: " + e.getMessage());
@@ -482,7 +482,7 @@ public class YamlReplayAction implements RunAction2 {
         try {
             YamlParser parser = new YamlParser();
             var root = parser.parse(value);
-            new io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter().generate(root);
+            new io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter().generate(root);
             return FormValidation.ok("Valid YAML pipeline");
         } catch (YamlParseException e) {
             return FormValidation.error("Parse error: " + e.getMessage());

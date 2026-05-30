@@ -1,8 +1,8 @@
-package io.jenkins.plugins.pipeline.yaml;
+package io.jenkins.plugins.pipeline.yaml.integration;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.registry.StepRegistry;
 import io.jenkins.plugins.pipeline.yaml.validation.ValidationIssue;
@@ -25,7 +25,7 @@ import static org.junit.Assert.*;
 public class Phase1RegressionTest {
 
     private final YamlParser parser = new YamlParser();
-    private final YamlToGroovyConverter gen = new YamlToGroovyConverter();
+    private final DeclarativeForwardConverter gen = new DeclarativeForwardConverter();
 
     // -----------------------------------------------------------------------
     // Helper

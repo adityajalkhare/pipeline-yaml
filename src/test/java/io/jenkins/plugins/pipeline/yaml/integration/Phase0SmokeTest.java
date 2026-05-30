@@ -1,8 +1,8 @@
-package io.jenkins.plugins.pipeline.yaml;
+package io.jenkins.plugins.pipeline.yaml.integration;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.model.Pipeline;
 import io.jenkins.plugins.pipeline.yaml.model.Stage;
@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class Phase0SmokeTest {
 
     private final YamlParser parser = new YamlParser();
-    private final YamlToGroovyConverter generator = new YamlToGroovyConverter();
+    private final DeclarativeForwardConverter generator = new DeclarativeForwardConverter();
 
     // -----------------------------------------------------------------------
     // Parser - valid inputs

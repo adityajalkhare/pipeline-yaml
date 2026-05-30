@@ -36,7 +36,7 @@ import java.util.TreeMap;
  *
  * Entry point: {@link #generate(PipelineRoot)}.
  */
-public class YamlToGroovyConverter implements StepVisitor {
+public class DeclarativeForwardConverter implements StepVisitor {
 
     IndentedWriter out;
 
@@ -51,7 +51,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     final java.util.Set<String> commandNames = new java.util.HashSet<>();
 
     /**
-     * Initializes this emitter for use by an external converter (e.g. ScriptedToGroovyConverter).
+     * Initializes this emitter for use by an external converter (e.g. ScriptedForwardConverter).
      */
     void initEmitter(IndentedWriter writer, boolean scriptMode, PipelineRoot root) {
         this.out = writer;
@@ -657,7 +657,7 @@ public class YamlToGroovyConverter implements StepVisitor {
             }
             return result;
         } else if (obj instanceof List<?> list) {
-            return list.stream().map(YamlToGroovyConverter::resolveCommandInputPlaceholders)
+            return list.stream().map(DeclarativeForwardConverter::resolveCommandInputPlaceholders)
                     .collect(java.util.stream.Collectors.toList());
         }
         return obj;

@@ -1,8 +1,8 @@
 package io.jenkins.plugins.pipeline.yaml.registry;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.DeclarativeReverseConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -40,8 +40,8 @@ class StepRegistryRoundTripTest {
 
     private static String roundTrip(String yaml) throws Exception {
         PipelineRoot root = new YamlParser().parse(yaml);
-        String groovy = new YamlToGroovyConverter().generate(root);
-        return GroovyToYamlConverter.convert(groovy);
+        String groovy = new DeclarativeForwardConverter().generate(root);
+        return DeclarativeReverseConverter.convert(groovy);
     }
 
     /** echo: minimal scalar param, sole positional. */
@@ -222,7 +222,7 @@ class StepRegistryRoundTripTest {
 
     /**
      * Phase 8a: probe six deliberately obscure / pre-2017 plugins to verify the
-     * Snippetizer-fallback path in {@link YamlToGroovyConverter#trySnippetizerDelegate}
+     * Snippetizer-fallback path in {@link DeclarativeForwardConverter#trySnippetizerDelegate}
      * keeps us byte-equivalent to Jenkins's own Snippet Generator on the long tail.
      *
      * <p>Plugins under probe (chosen for shape variety, not for marketing):
@@ -277,7 +277,7 @@ class StepRegistryRoundTripTest {
             String yaml = pipelineWith("        - " + symbol + ":\n");
             try {
                 PipelineRoot root = new YamlParser().parse(yaml);
-                String groovy = new YamlToGroovyConverter().generate(root);
+                String groovy = new DeclarativeForwardConverter().generate(root);
                 if (groovy != null && groovy.contains(symbol)) {
                     rendered++;
                 } else {

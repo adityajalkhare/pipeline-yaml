@@ -1,8 +1,8 @@
-package io.jenkins.plugins.pipeline.yaml;
+package io.jenkins.plugins.pipeline.yaml.integration;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.DeclarativeReverseConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.Test;
 
@@ -37,7 +37,7 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertFalse(yaml,
                 yaml.lines().anyMatch(l -> l.trim().equals("properties:")));
         // Must still parse cleanly.
@@ -60,7 +60,7 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertFalse(yaml,
                 yaml.lines().anyMatch(l -> l.trim().equals("triggers:")));
         PipelineRoot root = new YamlParser().parse(yaml);
@@ -82,7 +82,7 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("# TODO: add validation here"));
         // The comment line must NOT appear as a step entry.
         assertFalse(yaml,
@@ -105,11 +105,11 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertTrue(yaml, yaml.contains("- script: |"));
         assertTrue(yaml, yaml.contains("reloadJenkinsConfig()"));
         PipelineRoot root = new YamlParser().parse(yaml);
-        String back = new YamlToGroovyConverter().generate(root);
+        String back = new DeclarativeForwardConverter().generate(root);
         assertTrue(back, back.contains("reloadJenkinsConfig()"));
     }
 
@@ -131,12 +131,12 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         // Unwrapped: withCredentials is a known step, emitted as typed YAML
         assertTrue(yaml, yaml.contains("withCredentials"));
         assertTrue(yaml, yaml.contains("sh"));
         PipelineRoot root = new YamlParser().parse(yaml);
-        String back = new YamlToGroovyConverter().generate(root);
+        String back = new DeclarativeForwardConverter().generate(root);
         assertTrue(back, back.contains("withCredentials"));
         assertTrue(back, back.contains("sh 'echo $TOK'"));
     }
@@ -159,14 +159,14 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         // Forward must NOT collapse RHS to bare "[" string.
         assertFalse(yaml, yaml.contains("envMap: \"[\""));
         assertTrue(yaml, yaml.contains("envMap: |"));
         assertTrue(yaml, yaml.contains("us-east-1"));
         PipelineRoot root = new YamlParser().parse(yaml);
         // Reverse must emit `def envMap = ...` verbatim, not as a string literal.
-        String back = new YamlToGroovyConverter().generate(root);
+        String back = new DeclarativeForwardConverter().generate(root);
         assertTrue(back, back.contains("def envMap"));
         assertTrue(back, back.contains("us-east-1"));
     }
@@ -175,7 +175,7 @@ public class Phase15RegressionTest {
     @Test
     public void f12_scriptedFile_softFallback_noThrow() throws Exception {
         String groovy = "node('master') {\n  stage('a') { sh 'echo hi' }\n}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         // Phase 2: node() with stages is parsed into scripted: YAML
         assertTrue(yaml, yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"));
         // The output must be valid YAML parseable by YamlParser
@@ -201,7 +201,7 @@ public class Phase15RegressionTest {
                 + "      steps:\n"
                 + "        - echo: 'x'\n";
         PipelineRoot root = new YamlParser().parse(yaml);
-        String groovy = new YamlToGroovyConverter().generate(root);
+        String groovy = new DeclarativeForwardConverter().generate(root);
         // FOO must come before BAR (BAR references it via GString).
         int posFoo = groovy.indexOf("FOO");
         int posBar = groovy.indexOf("BAR");
@@ -238,7 +238,7 @@ public class Phase15RegressionTest {
                 + "  }\n"
                 + "}\n";
         // Must NOT throw IllegalArgumentException, NPE, etc.
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         assertNotNull(yaml);
         assertFalse("forward output must be non-empty", yaml.isBlank());
     }
@@ -257,9 +257,9 @@ public class Phase15RegressionTest {
                 + "    }\n"
                 + "  }\n"
                 + "}\n";
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = DeclarativeReverseConverter.convert(groovy);
         PipelineRoot root = new YamlParser().parse(yaml);
-        String back = new YamlToGroovyConverter().generate(root);
+        String back = new DeclarativeForwardConverter().generate(root);
         assertTrue(back, back.contains("pipeline"));
         assertTrue(back, back.contains("echo"));
         assertTrue(back, back.contains("hello"));

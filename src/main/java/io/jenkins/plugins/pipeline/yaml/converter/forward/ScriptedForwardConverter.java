@@ -38,10 +38,10 @@ import java.util.Map;
  * }
  * </pre>
  *
- * <p>Step emission delegates to {@link YamlToGroovyConverter} (same package) via
+ * <p>Step emission delegates to {@link DeclarativeForwardConverter} (same package) via
  * {@code step.accept(stepEmitter)}, sharing preamble helpers and quoting utilities.
  */
-public class ScriptedToGroovyConverter {
+public class ScriptedForwardConverter {
 
     private static final ObjectMapper YAML_MAPPER = new ObjectMapper(new YAMLFactory());
 
@@ -53,8 +53,8 @@ public class ScriptedToGroovyConverter {
         StringWriter sw = new StringWriter();
         IndentedWriter out = new IndentedWriter(new PrintWriter(sw));
 
-        // Create a YamlToGroovyConverter to delegate preamble + step emission.
-        YamlToGroovyConverter emitter = new YamlToGroovyConverter();
+        // Create a DeclarativeForwardConverter to delegate preamble + step emission.
+        DeclarativeForwardConverter emitter = new DeclarativeForwardConverter();
         emitter.initEmitter(out, true, root);
 
         ScriptedPipeline scripted = root.getScripted();
@@ -182,7 +182,7 @@ public class ScriptedToGroovyConverter {
     }
 
     @SuppressWarnings("unchecked")
-    private void writeStages(List<ScriptedStage> stages, IndentedWriter out, YamlToGroovyConverter emitter) {
+    private void writeStages(List<ScriptedStage> stages, IndentedWriter out, DeclarativeForwardConverter emitter) {
         if (stages == null) return;
         for (ScriptedStage stage : stages) {
             writeStage(stage, out, emitter);
@@ -190,7 +190,7 @@ public class ScriptedToGroovyConverter {
     }
 
     @SuppressWarnings("unchecked")
-    private void writeStage(ScriptedStage stage, IndentedWriter out, YamlToGroovyConverter emitter) {
+    private void writeStage(ScriptedStage stage, IndentedWriter out, DeclarativeForwardConverter emitter) {
         String stageName = stage.getName() != null ? stage.getName() : "(unnamed)";
 
         boolean hasWhen = stage.getWhen() != null
@@ -248,7 +248,7 @@ public class ScriptedToGroovyConverter {
         }
     }
 
-    private void emitSteps(List<Step> steps, YamlToGroovyConverter emitter) {
+    private void emitSteps(List<Step> steps, DeclarativeForwardConverter emitter) {
         if (steps == null) return;
         for (Step step : steps) {
             step.accept(emitter);
@@ -258,7 +258,7 @@ public class ScriptedToGroovyConverter {
     /** Emits steps from a raw object that is either a List<Step> (already deserialized) or
      *  a raw List of maps (when coming from a Map<String,Object> value in parallel branches). */
     @SuppressWarnings("unchecked")
-    private void emitRawStepList(Object rawList, YamlToGroovyConverter emitter) {
+    private void emitRawStepList(Object rawList, DeclarativeForwardConverter emitter) {
         if (rawList == null) return;
         if (!(rawList instanceof List<?> list)) return;
         for (Object item : list) {
@@ -374,6 +374,6 @@ public class ScriptedToGroovyConverter {
     }
 
     private static String escapeGroovyString(String s) {
-        return YamlToGroovyConverter.escape(s);
+        return DeclarativeForwardConverter.escape(s);
     }
 }

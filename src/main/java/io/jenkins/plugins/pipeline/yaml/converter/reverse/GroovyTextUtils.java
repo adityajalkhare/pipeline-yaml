@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * Shared text-level parsing utilities for reverse converters (Groovy to YAML).
- * Extracted from GroovyToYamlConverter to be reusable by both the declarative
+ * Extracted from DeclarativeReverseConverter to be reusable by both the declarative
  * and scripted reverse converter paths.
  *
  * <p>All methods are static and stateless. The class provides:
@@ -20,9 +20,9 @@ import java.util.Map;
  *   <li>YAML value formatting</li>
  * </ul>
  */
-public final class GroovyParsingUtils {
+public final class GroovyTextUtils {
 
-    private GroovyParsingUtils() {}
+    private GroovyTextUtils() {}
 
     // -- Top-level splitting ------------------------------------------------
 

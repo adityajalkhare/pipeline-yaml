@@ -6,9 +6,9 @@ import hudson.model.Action;
 import hudson.model.RootAction;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.DeclarativeReverseConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.validation.ValidationIssue;
 import io.jenkins.plugins.pipeline.yaml.validation.YamlValidator;
@@ -43,8 +43,8 @@ public class YamlToolsAction implements RootAction {
             YamlParser parser = new YamlParser();
             PipelineRoot root = parser.parse(yaml);
             String groovy = root.getScripted() != null
-                    ? new ScriptedToGroovyConverter().generate(root)
-                    : new YamlToGroovyConverter().generate(root);
+                    ? new ScriptedForwardConverter().generate(root)
+                    : new DeclarativeForwardConverter().generate(root);
             return HttpResponses.plainText(groovy);
         } catch (YamlParseException e) {
             return jsonError(400, e.getMessage());
@@ -131,7 +131,7 @@ public class YamlToolsAction implements RootAction {
         String groovy = Stapler.getCurrentRequest2().getParameter("groovy");
         if (groovy == null || groovy.isBlank()) return jsonError(400, "groovy parameter is required");
         try {
-            String yaml = GroovyToYamlConverter.convert(groovy);
+            String yaml = DeclarativeReverseConverter.convert(groovy);
             return HttpResponses.plainText(yaml);
         } catch (Exception e) {
             return jsonError(400, e.getMessage());

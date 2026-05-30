@@ -2,7 +2,7 @@ package io.jenkins.plugins.pipeline.yaml.library;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -35,7 +35,7 @@ class YamlLibraryTest {
 
     private static final Path FIXTURES = Path.of("src/test/resources/libraries");
     private final YamlParser parser = new YamlParser();
-    private final YamlToGroovyConverter generator = new YamlToGroovyConverter();
+    private final DeclarativeForwardConverter generator = new DeclarativeForwardConverter();
 
     // -----------------------------------------------------------------------
     // 7.1.1 - YamlLibraryManifest POJO + Jackson deserialization

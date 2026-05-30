@@ -27,10 +27,10 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
  * Primary reverse-converter path: delegates to upstream
  * {@code pipeline-model-definition}'s {@code Converter.scriptToPipelineDef},
  * walks the typed {@link ModelASTPipelineDef} into our {@link PipelineRoot}
- * via {@link ConverterModelMapper}, then renders it back to YAML text using a
+ * via {@link DeclarativeAstToModel}, then renders it back to YAML text using a
  * handwritten subset emitter.
  *
- * <p>Invoked automatically by {@link GroovyToYamlConverter#convert(String)}.
+ * <p>Invoked automatically by {@link DeclarativeReverseConverter#convert(String)}.
  * When this path fails (plugin-specific extensions that the model-definition
  * parser does not understand), the caller falls back to the pattern-based
  * Block-IR parser.
@@ -43,19 +43,19 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
  * steps) a handwritten emitter is faster than wiring Jackson serializers for
  * every directive class.
  *
- * <p><b>Coverage</b>: see {@link ConverterModelMapper} for the directive list
+ * <p><b>Coverage</b>: see {@link DeclarativeAstToModel} for the directive list
  * the typed walker handles. Anything outside that subset falls under
  * {@code GAP-CONVERTER-FORWARD-PARTIAL} and is silently dropped from the
  * emitted YAML for now.
  *
  * <p><b>Failure mode</b>: if {@code Converter.scriptToPipelineDef} throws or
  * returns {@code null} (no parseable {@code pipeline { ... }} block), this
- * parser delegates to {@link GroovyToYamlConverter#scriptedFallback(String, String)}
+ * parser delegates to {@link DeclarativeReverseConverter#scriptedFallback(String, String)}
  * so corpus runs do not crash.
  */
-final class ModelDefinitionGroovyWalker {
+final class DeclarativeYamlEmitter {
 
-    private ModelDefinitionGroovyWalker() {}
+    private DeclarativeYamlEmitter() {}
 
     /**
      * Reused mapper for unwinding typed agent POJOs (KubernetesAgent /
@@ -75,16 +75,16 @@ final class ModelDefinitionGroovyWalker {
             // GAP-CONVERTER-PARSE-FAILURE: pipeline-model parser raises a wide
             // range of exceptions for malformed / scripted / plugin-only input.
             // Fall through to the scripted sentinel to keep downstream stable.
-            return GroovyToYamlConverter.scriptedFallback(groovy, e.getMessage());
+            return DeclarativeReverseConverter.scriptedFallback(groovy, e.getMessage());
         }
         if (def == null) {
-            return GroovyToYamlConverter.scriptedFallback(groovy, "no pipeline block found");
+            return DeclarativeReverseConverter.scriptedFallback(groovy, "no pipeline block found");
         }
         // Strip source locations so any future round-trip (.toJSON / equals)
         // stays positional-noise-free; the AST walker doesn't depend on them.
         try { def.removeSourceLocation(); } catch (Exception ignored) { /* tolerant */ }
 
-        PipelineRoot root = ConverterModelMapper.toPipelineRoot(def);
+        PipelineRoot root = DeclarativeAstToModel.toPipelineRoot(def);
         return emit(root);
     }
 
@@ -200,7 +200,7 @@ final class ModelDefinitionGroovyWalker {
 
     /**
      * Emit one element of a parameters / triggers / options list. The shape
-     * mirrors {@code methodCallArgsToMap} in {@code ConverterModelMapper}:
+     * mirrors {@code methodCallArgsToMap} in {@code DeclarativeAstToModel}:
      * <ul>
      *   <li>No props → {@code - <name>: {}} (no-arg call like {@code timestamps()}).</li>
      *   <li>Single {@code "value"} key → {@code - <name>: <scalar>} shorthand
