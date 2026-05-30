@@ -31,7 +31,7 @@ public class YamlValidator {
     private static final Pattern LIST_ITEM_PATTERN = Pattern.compile("^([ ]*)- ");
 
     private static final Set<String> KNOWN_ROOT_KEYS = Set.of(
-            "schemaVersion", "pipeline", "scripted", "properties", "vars",
+            "pipeline", "scripted", "properties", "vars", "schemaVersion",
             "commands", "libraries", "helpers", "resources", "yamlLibraries", "use");
 
     /** Validates raw YAML and returns every problem found (empty list = valid). */
@@ -79,17 +79,16 @@ public class YamlValidator {
     }
 
     private void validateRoot(JsonNode root, List<ValidationIssue> issues, String rawYaml) {
-        if (!root.has("schemaVersion") || root.get("schemaVersion").isNull()) {
-            issues.add(ValidationIssue.error(lineOf(rawYaml, "schemaVersion"),
-                    "schemaVersion",
-                    "schemaVersion is required. Add 'schemaVersion: 1' to your Jenkinsfile.yaml."));
-        }
-
         boolean hasPipeline = root.has("pipeline") && !root.get("pipeline").isNull();
         boolean hasScripted = root.has("scripted") && !root.get("scripted").isNull();
         if (!hasPipeline && !hasScripted) {
             issues.add(ValidationIssue.error(1, "root",
                     "Top-level 'pipeline:' (declarative) or 'scripted:' (scripted) key is required."));
+        }
+
+        if (hasPipeline && hasScripted) {
+            issues.add(ValidationIssue.error(1, "root",
+                    "Cannot use both 'pipeline:' and 'scripted:' in the same file. Choose one."));
         }
 
         if (hasPipeline) {
@@ -127,7 +126,37 @@ public class YamlValidator {
             }
         }
 
+        if (hasScripted) {
+            validateScripted(root.get("scripted"), issues, rawYaml);
+        }
+
         validateNoUnknownKeys(root, KNOWN_ROOT_KEYS, "root", issues, rawYaml);
+    }
+
+    private void validateScripted(JsonNode scripted, List<ValidationIssue> issues, String rawYaml) {
+        if (!scripted.has("stages") || !scripted.get("stages").isArray() || scripted.get("stages").isEmpty()) {
+            issues.add(ValidationIssue.error(lineOf(rawYaml, "stages"),
+                    "scripted.stages",
+                    "scripted.stages must be a non-empty list."));
+        } else {
+            JsonNode stages = scripted.get("stages");
+            for (JsonNode stage : stages) {
+                String stageName = stage.has("stage") ? stage.get("stage").asText("<unnamed>") : "<unnamed>";
+                if (!stage.has("stage") || stage.get("stage").isNull()) {
+                    issues.add(ValidationIssue.error(0, "scripted.stages",
+                            "Each scripted stage must have a 'stage:' name."));
+                }
+                boolean hasContent = stage.has("steps") || stage.has("parallel");
+                if (!hasContent) {
+                    issues.add(ValidationIssue.warning(lineOf(rawYaml, stageName),
+                            "scripted.stage(" + stageName + ")",
+                            "Scripted stage '" + stageName + "' has no steps or parallel branches."));
+                }
+            }
+        }
+
+        Set<String> knownScriptedKeys = Set.of("agent", "stages", "post");
+        validateNoUnknownKeys(scripted, knownScriptedKeys, "scripted", issues, rawYaml);
     }
 
     private void validateStages(JsonNode stages, List<ValidationIssue> issues, String rawYaml) {

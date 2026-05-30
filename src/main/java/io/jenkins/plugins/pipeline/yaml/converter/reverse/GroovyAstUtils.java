@@ -1,4 +1,4 @@
-package io.jenkins.plugins.pipeline.yaml.converter.scripted;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import java.util.List;
 
@@ -16,10 +16,9 @@ import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.Phases;
 
 /**
- * Reusable Groovy {@link CompilationUnit} / {@link ModuleNode} helpers
- * extracted from the now-retired {@code AstGroovyWalker} during Phase 2.0
- * Phase D. Engine for the upcoming {@code GroovyToYamlScriptedConverter}
- * (step 4.39) and for lifting typed sub-shapes out of {@code script {}}
+ * Reusable Groovy {@link CompilationUnit} / {@link ModuleNode} helpers.
+ * Engine for the upcoming {@code GroovyToYamlScriptedConverter}
+ * and for lifting typed sub-shapes out of {@code script {}}
  * blocks inside declarative pipelines (paired with the universal
  * {@code groovy:} escape hatch from {@code GAP-TIER1-RESERVATIONS}).
  *

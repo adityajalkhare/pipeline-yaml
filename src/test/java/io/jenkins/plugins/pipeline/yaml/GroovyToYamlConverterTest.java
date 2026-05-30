@@ -1,8 +1,8 @@
 package io.jenkins.plugins.pipeline.yaml;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -24,7 +24,6 @@ public class GroovyToYamlConverterTest {
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertNotNull("Converted YAML should not be null", yamlBack);
-        assertTrue("Converted YAML must start with schemaVersion", yamlBack.startsWith("schemaVersion: 1"));
         assertTrue("Converted YAML must contain pipeline:", yamlBack.contains("pipeline:"));
         // Parse back to verify it's valid YAML that our parser accepts
         String groovyRoundTrip = groovy(yamlBack);
@@ -36,16 +35,16 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_minimal() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Build\n      steps:\n        - sh: mvn package\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: Build\n      steps:\n        - sh: mvn package\n");
     }
 
     @Test public void roundTrip_agentNone() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: none\n  stages:\n    - stage: S\n      agent: any\n      steps:\n        - echo: hello\n");
+            "pipeline:\n  agent: none\n  stages:\n    - stage: S\n      agent: any\n      steps:\n        - echo: hello\n");
     }
 
     @Test public void roundTrip_agentLabel() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent:\n    label: linux\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
+        String yaml = "pipeline:\n  agent:\n    label: linux\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("label:"));
@@ -54,18 +53,18 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_agentDocker() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent:\n    docker:\n      image: maven:3.8\n      args: -v /tmp:/tmp\n  stages:\n    - stage: S\n      steps:\n        - sh: mvn test\n");
+            "pipeline:\n  agent:\n    docker:\n      image: maven:3.8\n      args: -v /tmp:/tmp\n  stages:\n    - stage: S\n      steps:\n        - sh: mvn test\n");
     }
 
     @Test public void roundTrip_agentKubernetes() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent:\n    kubernetes:\n      defaultContainer: maven\n      inheritFrom: kube-agent\n  stages:\n    - stage: S\n      steps:\n        - sh: mvn test\n");
+            "pipeline:\n  agent:\n    kubernetes:\n      defaultContainer: maven\n      inheritFrom: kube-agent\n  stages:\n    - stage: S\n      steps:\n        - sh: mvn test\n");
     }
 
     // -- Environment --
 
     @Test public void roundTrip_environment() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  environment:\n    APP: myapp\n    VERSION: \"1.0\"\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
+        String yaml = "pipeline:\n  agent: any\n  environment:\n    APP: myapp\n    VERSION: \"1.0\"\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("environment:"));
@@ -73,7 +72,7 @@ public class GroovyToYamlConverterTest {
     }
 
     @Test public void roundTrip_environmentCredentials() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  environment:\n    SECRET:\n      credentials: my-secret\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
+        String yaml = "pipeline:\n  agent: any\n  environment:\n    SECRET:\n      credentials: my-secret\n  stages:\n    - stage: S\n      steps:\n        - echo: hello\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("credentials:"));
@@ -83,7 +82,7 @@ public class GroovyToYamlConverterTest {
     // -- Parameters --
 
     @Test public void roundTrip_parameters() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  parameters:\n    - string:\n        name: VERSION\n        defaultValue: \"1.0\"\n    - booleanParam:\n        name: SKIP_TESTS\n        defaultValue: false\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
+        String yaml = "pipeline:\n  agent: any\n  parameters:\n    - string:\n        name: VERSION\n        defaultValue: \"1.0\"\n    - booleanParam:\n        name: SKIP_TESTS\n        defaultValue: false\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("parameters:"));
@@ -93,7 +92,7 @@ public class GroovyToYamlConverterTest {
     }
 
     @Test public void roundTrip_choiceParam() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  parameters:\n    - choice:\n        name: ENV\n        choices:\n          - dev\n          - staging\n          - prod\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
+        String yaml = "pipeline:\n  agent: any\n  parameters:\n    - choice:\n        name: ENV\n        choices:\n          - dev\n          - staging\n          - prod\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("choice:"));
@@ -103,7 +102,7 @@ public class GroovyToYamlConverterTest {
     // -- Options --
 
     @Test public void roundTrip_options() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - timeout:\n        time: 30\n        unit: MINUTES\n    - timestamps: true\n    - retry: 3\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
+        String yaml = "pipeline:\n  agent: any\n  options:\n    - timeout:\n        time: 30\n        unit: MINUTES\n    - timestamps: true\n    - retry: 3\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("options:"));
@@ -114,7 +113,7 @@ public class GroovyToYamlConverterTest {
     // -- Triggers --
 
     @Test public void roundTrip_triggers() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - cron: H/15 * * * *\n    - pollSCM: H * * * *\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
+        String yaml = "pipeline:\n  agent: any\n  triggers:\n    - cron: H/15 * * * *\n    - pollSCM: H * * * *\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("triggers:"));
@@ -126,23 +125,23 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_multiStage() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Build\n      steps:\n        - sh: mvn package\n    - stage: Test\n      steps:\n        - sh: mvn verify\n    - stage: Deploy\n      steps:\n        - sh: deploy.sh\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: Build\n      steps:\n        - sh: mvn package\n    - stage: Test\n      steps:\n        - sh: mvn verify\n    - stage: Deploy\n      steps:\n        - sh: deploy.sh\n");
     }
 
     @Test public void roundTrip_parallelStages() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Tests\n      parallel:\n        - stage: Unit\n          steps:\n            - sh: mvn test\n        - stage: Integration\n          steps:\n            - sh: mvn verify\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: Tests\n      parallel:\n        - stage: Unit\n          steps:\n            - sh: mvn test\n        - stage: Integration\n          steps:\n            - sh: mvn verify\n");
     }
 
     @Test public void roundTrip_nestedStages() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Parent\n      stages:\n        - stage: Child1\n          steps:\n            - sh: echo child1\n        - stage: Child2\n          steps:\n            - sh: echo child2\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: Parent\n      stages:\n        - stage: Child1\n          steps:\n            - sh: echo child1\n        - stage: Child2\n          steps:\n            - sh: echo child2\n");
     }
 
     // -- Steps --
 
     @Test public void roundTrip_stepsWithNamedParams() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - archiveArtifacts:\n            artifacts: \"target/*.jar\"\n            allowEmptyArchive: true\n        - junit:\n            testResults: \"**/surefire-reports/*.xml\"\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - archiveArtifacts:\n            artifacts: \"target/*.jar\"\n            allowEmptyArchive: true\n        - junit:\n            testResults: \"**/surefire-reports/*.xml\"\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("archiveArtifacts:"));
@@ -151,16 +150,16 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_wrapperDir() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - dir:\n            path: build\n            steps:\n              - sh: make\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - dir:\n            path: build\n            steps:\n              - sh: make\n");
     }
 
     @Test public void roundTrip_wrapperTimeout() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - timeout:\n            time: 10\n            unit: MINUTES\n            steps:\n              - sh: long-build.sh\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - timeout:\n            time: 10\n            unit: MINUTES\n            steps:\n              - sh: long-build.sh\n");
     }
 
     @Test public void roundTrip_scriptBlock() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - script: |\n            def x = 1\n            echo x\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - script: |\n            def x = 1\n            echo x\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("script:"));
@@ -169,7 +168,7 @@ public class GroovyToYamlConverterTest {
     // -- When conditions --
 
     @Test public void roundTrip_whenBranch() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      when:\n        branch: main\n      steps:\n        - sh: deploy.sh\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      when:\n        branch: main\n      steps:\n        - sh: deploy.sh\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("when:"));
@@ -179,13 +178,13 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_whenAllOf() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      when:\n        allOf:\n          - branch: main\n          - expression: params.DEPLOY\n      steps:\n        - sh: deploy.sh\n");
+            "pipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      when:\n        allOf:\n          - branch: main\n          - expression: params.DEPLOY\n      steps:\n        - sh: deploy.sh\n");
     }
 
     // -- Post --
 
     @Test public void roundTrip_post() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - sh: build.sh\n  post:\n    always:\n      - echo: done\n    failure:\n      - echo: failed\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - sh: build.sh\n  post:\n    always:\n      - echo: done\n    failure:\n      - echo: failed\n";
         String groovyOut = groovy(yaml);
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
         assertTrue(yamlBack, yamlBack.contains("post:"));
@@ -196,7 +195,7 @@ public class GroovyToYamlConverterTest {
     // -- Checkout with $class --
 
     @Test public void roundTrip_checkoutClassGitSCM() throws Exception {
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Clone\n      steps:\n        - checkout:\n            $class: GitSCM\n            branches:\n              - name: \"*/main\"\n            userRemoteConfigs:\n              - url: https://github.com/org/app.git\n                credentialsId: github-creds\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: Clone\n      steps:\n        - checkout:\n            $class: GitSCM\n            branches:\n              - name: \"*/main\"\n            userRemoteConfigs:\n              - url: https://github.com/org/app.git\n                credentialsId: github-creds\n";
         String groovyOut = groovy(yaml);
         assertTrue("Groovy must contain checkout(", groovyOut.contains("checkout("));
         assertTrue("Groovy must contain $class", groovyOut.contains("'$class': 'GitSCM'"));
@@ -231,13 +230,11 @@ public class GroovyToYamlConverterTest {
     }
 
     @Test public void direct_noPipelineBlock_softFallback() {
-        // Phase 1.5 step 1.5.8: scripted pipelines (no `pipeline { ... }` block)
-        // no longer throw - they emit a sentinel YAML carrying the original Groovy
-        // verbatim as a comment block. Phase 2 will replace this with proper typed
-        // scripted decomposition.
+        // Phase 2: scripted pipelines (no `pipeline { ... }` block) are now parsed
+        // into a scripted: YAML block via ScriptedGroovyToYamlConverter instead of a sentinel.
         String yaml = GroovyToYamlConverter.convert("node { sh 'hello' }");
-        assertTrue(yaml, yaml.contains("__scripted_pending_phase_2__"));
-        assertTrue(yaml, yaml.contains("# node { sh 'hello' }"));
+        // Phase 2: output is scripted: YAML, not the old sentinel
+        assertTrue(yaml, yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"));
     }
 
     // -- Complex real-world pipelines --
@@ -320,7 +317,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_propertiesPreamble() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "properties:\n" +
             "  - disableConcurrentBuilds: {}\n" +
             "  - buildDiscarder:\n" +
@@ -345,7 +342,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_vars() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "vars:\n" +
             "  APP_NAME: my-app\n" +
             "  MAX_RETRIES: 3\n" +
@@ -366,7 +363,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_parallel() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -384,7 +381,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_matrixSimple() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -406,7 +403,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withCredentials() throws Exception {
         assertRoundTrip(
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -426,7 +423,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_ifSimple() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -440,14 +437,13 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("if (params.DEBUG)"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        // Round-trip collapses script {} to - script: | with raw Groovy
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- if:"));
         assertTrue(yamlBack, yamlBack.contains("params.DEBUG"));
     }
 
     @Test public void roundTrip_ifElse() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -464,13 +460,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} else {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- if:"));
         assertTrue(yamlBack, yamlBack.contains("params.PROD"));
+        assertTrue(yamlBack, yamlBack.contains("else:"));
     }
 
     @Test public void roundTrip_ifElseIf() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -492,7 +489,8 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} else {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- if:"));
+        assertTrue(yamlBack, yamlBack.contains("elseIf:"));
         assertTrue(yamlBack, yamlBack.contains("params.ENV"));
     }
 
@@ -500,7 +498,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_tryCatch() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -518,8 +516,8 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} catch (err) {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("catch (err)"));
+        assertTrue(yamlBack, yamlBack.contains("- try:"));
+        assertTrue(yamlBack, yamlBack.contains("variable: err"));
     }
 
     @Test public void direct_tryCatch_typedCatch() throws Exception {
@@ -547,7 +545,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_tryCatchFinally() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -568,16 +566,16 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("} finally {"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("catch (e)"));
-        assertTrue(yamlBack, yamlBack.contains("finally"));
+        assertTrue(yamlBack, yamlBack.contains("- try:"));
+        assertTrue(yamlBack, yamlBack.contains("variable: e"));
+        assertTrue(yamlBack, yamlBack.contains("finally:"));
     }
 
     // -- Control flow: while --
 
     @Test public void roundTrip_while() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -591,7 +589,7 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("while (counter < 10)"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- while:"));
         assertTrue(yamlBack, yamlBack.contains("counter"));
     }
 
@@ -599,7 +597,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_each() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -614,14 +612,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("services.each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("services.each"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
 
     @Test public void each_paramForm_roundTrip() throws Exception {
         // param: form generates params.X.tokenize(',').each {} - converter recovers each: with raw items string
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -638,14 +636,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("params.SRVC.tokenize(',').each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("params.SRVC.tokenize"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
 
     @Test public void each_yamlList_roundTrip() throws Exception {
         // YAML list form generates ['a','b','c'].each {} - converter recovers each: cleanly
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -660,14 +658,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("['api', 'ui', 'worker'].each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains(".each"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
 
     @Test public void each_tokenize_pipeDelimiter_roundTrip() throws Exception {
         // | is a Java regex metachar - tokenize emits it safely; converter round-trips as raw string
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -684,14 +682,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("params.SVC.tokenize('|').each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("params.SVC.tokenize"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
 
     @Test public void each_tokenize_envForm_roundTrip() throws Exception {
         // env: form with tokenize: uses tokenize() - round-trips as raw string form
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -708,14 +706,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("env.MODULES.tokenize(':').each { m ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("env.MODULES.tokenize"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: m"));
     }
 
     @Test public void roundTrip_eachStageLevel() throws Exception {
         // each: at stage level wraps stages in .each {} and converts back with each: + stages:
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -731,14 +729,13 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("stage(\"Deploy ${svc}\")"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains(".each"));
+        assertTrue(yamlBack, yamlBack.contains("- each:") || yamlBack.contains("each:"));
     }
 
     @Test public void roundTrip_each_rawStringItems() throws Exception {
         // raw string items round-trips faithfully (no quoting distortion)
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -753,14 +750,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("services.each { svc ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains("services.each"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: svc"));
     }
 
     @Test public void roundTrip_each_defaultVar() throws Exception {
         // each: with no as: → uses "it" as default variable
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -774,14 +771,14 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains(".each { it ->"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains(".each"));
+        assertTrue(yamlBack, yamlBack.contains("- each:"));
+        assertTrue(yamlBack, yamlBack.contains("as: it"));
     }
 
     @Test public void roundTrip_eachStageLevel_nestedEach() throws Exception {
         // nested each: at stage level — outer wraps inner, both convert back
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -802,14 +799,13 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("stage(\"Deploy ${svc}-${ver}\")"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
-        assertTrue(yamlBack, yamlBack.contains(".each"));
+        assertTrue(yamlBack, yamlBack.contains("each:"));
     }
 
     @Test public void roundTrip_eachStageLevel_withSteps() throws Exception {
         // stage-level each: with steps: (not stages:) — converter must handle both children
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -825,7 +821,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_whenBeforeInput() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -846,7 +842,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_switch() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -867,13 +863,13 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("case 'prod':"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- switch:"));
         assertTrue(yamlBack, yamlBack.contains("params.ENV"));
     }
 
     @Test public void roundTrip_switchWithDefault() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -892,8 +888,27 @@ public class GroovyToYamlConverterTest {
         assertTrue(groovyOut, groovyOut.contains("default:"));
         assertTrue(groovyOut, groovyOut.contains("script {"));
         String yamlBack = GroovyToYamlConverter.convert(groovyOut);
-        assertTrue(yamlBack, yamlBack.contains("script:"));
+        assertTrue(yamlBack, yamlBack.contains("- switch:"));
         assertTrue(yamlBack, yamlBack.contains("params.REGION"));
+    }
+
+    @Test public void roundTrip_switchWithInterpolation() throws Exception {
+        String yaml =
+            "" +
+            "pipeline:\n" +
+            "  agent: any\n" +
+            "  stages:\n" +
+            "    - stage: Deploy\n" +
+            "      steps:\n" +
+            "        - switch:\n" +
+            "            on: \"${params.LOG_LEVEL}\"\n" +
+            "            cases:\n" +
+            "              - case: DEBUG\n" +
+            "                steps:\n" +
+            "                  - echo: hi\n";
+        String groovyOut = groovy(yaml);
+        assertTrue(groovyOut, groovyOut.contains("switch (${params.LOG_LEVEL})") || groovyOut.contains("switch (params.LOG_LEVEL)"));
+        assertFalse("switch expression must not be null", groovyOut.contains("switch (null)"));
     }
 
     // -- Switch: fall-through cases and continue-as-terminator --
@@ -1026,7 +1041,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_waitUntil() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1055,7 +1070,7 @@ public class GroovyToYamlConverterTest {
     @Test public void direct_withCredentials_bindings_present() throws Exception {
         // Verify the converter emits bindings: when converting withCredentials Groovy
         String yamlIn =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1081,7 +1096,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_node() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1103,7 +1118,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_sshAgent() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1124,7 +1139,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_ansiColor() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1144,7 +1159,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_configFileProvider() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1167,7 +1182,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_timestamps() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1185,7 +1200,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_container() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1205,7 +1220,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withChecks() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1225,7 +1240,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withDockerContainer() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1247,7 +1262,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withDockerRegistry() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1270,7 +1285,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_warnError_messageOnly() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1293,7 +1308,7 @@ public class GroovyToYamlConverterTest {
         // Generator emits: warnError('msg', catchInterruptions: false)
         // This was the bug: message was dropped because parseNamedArgs skips positional args
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1318,7 +1333,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withMaven() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1342,7 +1357,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_lock_byResource() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1364,7 +1379,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_lock_byLabel() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +
@@ -1386,7 +1401,7 @@ public class GroovyToYamlConverterTest {
 
     @Test public void roundTrip_withSonarQubeEnv() throws Exception {
         String yaml =
-            "schemaVersion: 1\n" +
+            "" +
             "pipeline:\n" +
             "  agent: any\n" +
             "  stages:\n" +

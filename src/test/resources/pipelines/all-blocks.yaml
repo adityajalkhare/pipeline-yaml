@@ -1,4 +1,3 @@
-schemaVersion: 1
 vars:
   APP_NAME: my-app
   DEPLOY_TIMEOUT: 30
@@ -28,7 +27,6 @@ pipeline:
     - name: deploy-utils
   helpers:
     - name: notifySlack
-      nonCPS: false
       params:
         - name: msg
           type: String
@@ -48,19 +46,19 @@ pipeline:
         time: 60
         unit: MINUTES
     - retry: 2
-    - timestamps: true
-    - skipDefaultCheckout: true
+    - timestamps: {}
+    - skipDefaultCheckout: {}
     - checkoutToSubdirectory: src
     - preserveStashes:
         buildCount: 3
     - disableConcurrentBuilds: {}
     - buildDiscarder:
-        numToKeep: 20
-        daysToKeep: 30
-        artifactNumToKeep: 5
-        artifactDaysToKeep: 7
-    - ansiColor:
-        colorMapName: xterm
+        logRotator:
+          numToKeepStr: '20'
+          daysToKeepStr: '30'
+          artifactNumToKeepStr: '5'
+          artifactDaysToKeepStr: '7'
+    - ansiColor: xterm
     - quietPeriod: 10
     - disableResume: {}
     - skipStagesAfterUnstable: {}
@@ -75,7 +73,7 @@ pipeline:
   parameters:
     - string:
         name: VERSION
-        defaultValue: "1.0.0"
+        defaultValue: 1.0.0
         description: Release version
     - booleanParam:
         name: SKIP_TESTS
@@ -266,7 +264,7 @@ pipeline:
             submitter: ops-team
             submitterParameter: APPROVER
           steps:
-            - echo: approved by ${APPROVER}
+            - echo: "approved by ${APPROVER}"
     - stage: Manual Approval
       input:
         message: Approve release?
@@ -376,7 +374,7 @@ pipeline:
                 steps:
                   - sh: deploy-dev.sh
             else:
-              - error: "Unknown environment"
+              - error: Unknown environment
         - try:
             steps:
               - sh: risky-command.sh
@@ -413,7 +411,7 @@ pipeline:
             condition: "i < regions.size()"
             steps:
               - switch:
-                  on: params.ENV
+                  on: "params.ENV"
                   cases:
                     - case: staging
                     - case: preprod
@@ -450,7 +448,7 @@ pipeline:
             set -ex
             mvn clean
             mvn package
-        - bat: "mvn clean package"
+        - bat: mvn clean package
         - bat:
             script: "mvn test"
             returnStdout: true
@@ -461,8 +459,8 @@ pipeline:
             returnStdout: true
             as: PS_OUTPUT
         - echo: "Build version ${params.VERSION}"
-        - error: "Build failed due to policy violation"
-        - unstable: "Test coverage below threshold"
+        - error: Build failed due to policy violation
+        - unstable: Test coverage below threshold
         - sleep:
             time: 30
             unit: SECONDS
@@ -679,7 +677,7 @@ pipeline:
             tokenCredentialId: slack-token
         - googlechatnotification:
             url: https://chat.googleapis.com/v1/spaces/XYZ/messages
-            message: "Build complete"
+            message: Build complete
             notifySuccess: true
             notifyFailure: true
             notifyUnstable: true
@@ -687,7 +685,7 @@ pipeline:
             notifyBackToNormal: true
         - office365ConnectorSend:
             webhookUrl: https://outlook.office.com/webhook/XYZ
-            message: "Build done"
+            message: Build done
             status: Success
             color: 00FF00
     - stage: Downstream And Quality
@@ -851,7 +849,7 @@ pipeline:
       steps:
         - buildName: "#${BUILD_NUMBER} - ${params.VERSION} - ${params.ENV}"
         - buildDescription: "Deployed ${params.VERSION} to ${params.ENV} by ${currentBuild.getBuildCauses()[0].userId}"
-        - echo: "All stages complete"
+        - echo: All stages complete
   post:
     always:
       - echo: Pipeline finished

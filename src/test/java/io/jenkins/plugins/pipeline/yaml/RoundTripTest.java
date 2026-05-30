@@ -1,7 +1,7 @@
 package io.jenkins.plugins.pipeline.yaml;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.Test;
 import java.nio.file.Files;

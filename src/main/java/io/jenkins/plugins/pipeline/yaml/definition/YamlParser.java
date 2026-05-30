@@ -61,8 +61,7 @@ public class YamlParser {
      *
      * @param yaml the raw YAML content from Jenkinsfile.yaml
      * @return parsed model root
-     * @throws YamlParseException if the YAML is invalid, the schemaVersion is missing,
-     *                             or the content violates safety limits
+     * @throws YamlParseException if the YAML is invalid or the content violates safety limits
      */
     public PipelineRoot parse(String yaml) throws YamlParseException {
         return parse(yaml, null, null);
@@ -75,7 +74,7 @@ public class YamlParser {
      * @param yaml    the raw YAML content
      * @param baseDir directory used to resolve local library paths; may be {@code null}
      * @return parsed model root
-     * @throws YamlParseException on parse errors or missing schemaVersion
+     * @throws YamlParseException on parse errors
      */
     public PipelineRoot parse(String yaml, File baseDir) throws YamlParseException {
         return parse(yaml, baseDir, null);
@@ -107,16 +106,15 @@ public class YamlParser {
             throw new YamlParseException("Failed to parse YAML: " + e.getMessage(), e);
         }
 
-        if (root.getSchemaVersion() == null) {
-            throw new YamlParseException(
-                "schemaVersion is required. Add 'schemaVersion: 1' to your Jenkinsfile.yaml. " +
-                "This field is required to ensure old pipelines keep working when the plugin upgrades.");
-        }
-
-        if (root.getPipeline() == null && !hasScriptedKey(yaml)) {
+        if (root.getPipeline() == null && root.getScripted() == null) {
             throw new YamlParseException(
                 "YAML must contain a 'pipeline:' key (declarative) or 'scripted:' key (scripted). " +
                 "Neither was found.");
+        }
+
+        if (root.getPipeline() != null && root.getScripted() != null) {
+            throw new YamlParseException(
+                "YAML must contain either 'pipeline:' or 'scripted:', but not both.");
         }
 
         return root;

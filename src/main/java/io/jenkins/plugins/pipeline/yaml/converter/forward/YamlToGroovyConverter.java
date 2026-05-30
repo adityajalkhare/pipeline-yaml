@@ -1,5 +1,6 @@
-package io.jenkins.plugins.pipeline.yaml.converter;
+package io.jenkins.plugins.pipeline.yaml.converter.forward;
 
+import io.jenkins.plugins.pipeline.yaml.converter.IndentedWriter;
 import io.jenkins.plugins.pipeline.yaml.model.*;
 import io.jenkins.plugins.pipeline.yaml.model.agent.Agent;
 import io.jenkins.plugins.pipeline.yaml.model.input.InputDirective;
@@ -37,14 +38,49 @@ import java.util.TreeMap;
  */
 public class YamlToGroovyConverter implements StepVisitor {
 
-    private IndentedWriter out;
+    IndentedWriter out;
 
     /** True while emitting code inside a {@code script {}} block (or inside a command closure).
      *  Used to avoid redundant {@code script {}} nesting. */
-    private boolean inScriptBlock;
+    boolean inScriptBlock;
+
+    /** True when this emitter is being used for scripted pipeline generation (not declarative). */
+    boolean scriptedPipelineMode;
 
     /** Names of command closures defined by {@code commands:}. Calls to these need {@code script {}}. */
-    private final java.util.Set<String> commandNames = new java.util.HashSet<>();
+    final java.util.Set<String> commandNames = new java.util.HashSet<>();
+
+    /**
+     * Initializes this emitter for use by an external converter (e.g. ScriptedToGroovyConverter).
+     */
+    void initEmitter(IndentedWriter writer, boolean scriptMode, PipelineRoot root) {
+        this.out = writer;
+        this.inScriptBlock = scriptMode;
+        this.scriptedPipelineMode = scriptMode;
+        this.commandNames.clear();
+        if (root.getCommands() != null) {
+            for (Map<String, Object> cmd : root.getCommands()) {
+                Object name = cmd.get("name");
+                if (name != null) commandNames.add(name.toString());
+            }
+        }
+    }
+
+    /**
+     * Writes the common preamble (vars, commands, properties) shared by both
+     * declarative and scripted converters.
+     */
+    void writeSharedPreamble(PipelineRoot root) {
+        if (root.getVars() != null && !root.getVars().isEmpty()) {
+            writeVars(root.getVars());
+        }
+        if (root.getCommands() != null && !root.getCommands().isEmpty()) {
+            writeCommands(root.getCommands());
+        }
+        if (root.getPropertiesPreamble() != null && !root.getPropertiesPreamble().isEmpty()) {
+            writePropertiesPreamble(root.getPropertiesPreamble());
+        }
+    }
 
     public String generate(PipelineRoot root) {
         StringWriter sw = new StringWriter();
@@ -441,7 +477,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     // Libraries  (@Library annotation, before pipeline block)
     // -----------------------------------------------------------------------
 
-    private void writeLibraries(List<Map<String, Object>> libraries) {
+    void writeLibraries(List<Map<String, Object>> libraries) {
         // Each entry can be:
         //   - name: mylib / version: v1.0  -> 'mylib@v1.0'
         //   - implicit: true               -> no annotation needed for implicit libs
@@ -468,7 +504,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     // Helpers (Groovy method definitions before pipeline block)
     // -----------------------------------------------------------------------
 
-    private void writeHelpers(List<Map<String, Object>> helpers) {
+    void writeHelpers(List<Map<String, Object>> helpers) {
         for (Map<String, Object> helper : helpers) {
             boolean nonCps = Boolean.TRUE.equals(helper.get("nonCPS"));
             String name = helper.get("name") != null ? helper.get("name").toString() : null;
@@ -505,7 +541,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     // Vars: pipeline-scoped def statements (Step 16)
     // -----------------------------------------------------------------------
 
-    private void writeVars(java.util.Map<String, Object> vars) {
+    void writeVars(java.util.Map<String, Object> vars) {
         for (java.util.Map.Entry<String, Object> entry : vars.entrySet()) {
             // Phase 1.5 step 1.5.4: when the value is a String that is clearly Groovy
             // source (contains newlines, or starts with `[`/`{`/`(`, or is a method-call
@@ -557,7 +593,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     // -----------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    private void writeCommands(List<Map<String, Object>> commands) {
+    void writeCommands(List<Map<String, Object>> commands) {
         for (Map<String, Object> cmd : commands) {
             String name = cmd.get("name") != null ? cmd.get("name").toString() : null;
             if (name == null) continue;
@@ -632,7 +668,7 @@ public class YamlToGroovyConverter implements StepVisitor {
     // -----------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    private void writePropertiesPreamble(List<Map<String, Object>> props) {
+    void writePropertiesPreamble(List<Map<String, Object>> props) {
         StringBuilder sb = new StringBuilder("properties([");
         boolean first = true;
         for (Map<String, Object> entry : props) {
@@ -1371,7 +1407,16 @@ public class YamlToGroovyConverter implements StepVisitor {
             expr = (forceParens || step.getCaptureAs() != null)
                     ? step.getStepName() + "(" + quoted + ")"
                     : step.getStepName() + " " + quoted;
-        } else if (raw instanceof Boolean || raw instanceof Number) {
+        } else if (raw instanceof Boolean b) {
+            // YAML convention: `stepName: true` means "call with no args" (e.g. cleanWs: true).
+            // Only pass the boolean as an actual argument if the step's positional param is
+            // truly boolean-typed (e.g. `echo: true` would never make sense; `retry: true` neither).
+            if (b && !hasBody) {
+                expr = step.getStepName() + "()";
+            } else {
+                expr = step.getStepName() + "(" + raw + ")";
+            }
+        } else if (raw instanceof Number) {
             expr = step.getStepName() + "(" + raw + ")";
         } else if (raw instanceof Map<?, ?> map) {
             Map<String, Object> m = (Map<String, Object>) map;
@@ -1565,7 +1610,7 @@ public class YamlToGroovyConverter implements StepVisitor {
      * Escapes single quotes for Groovy string literals.
      * The value is embedded inside single-quoted Groovy strings.
      */
-    private String escape(String value) {
+    static String escape(String value) {
         if (value == null) return "";
         return value.replace("\\", "\\\\").replace("'", "\\'");
     }
@@ -1645,10 +1690,32 @@ public class YamlToGroovyConverter implements StepVisitor {
      */
     private String quoteValue(String value) {
         if (value == null) return "''";
+        // Bare expression reference: "${identifier}" or "${prop.access}" from the reverse
+        // converter's VariableExpression/PropertyExpression extraction. Emit as a bare Groovy
+        // expression (no quotes) so that node(agentLabel) round-trips correctly.
+        // Only in scripted pipeline mode - in declarative, ${...} means GString interpolation.
+        if (scriptedPipelineMode && isBareExpressionRef(value)) return value.substring(2, value.length() - 1);
         if (needsGString(value) || value.contains("'")) return "\"" + escapeDouble(value) + "\"";
         // Encode actual newlines as \n for single-quoted strings
         String safe = escape(value).replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "");
         return "'" + safe + "'";
+    }
+
+    /**
+     * Returns true when the string is exactly {@code ${expr}} where expr is a simple
+     * Groovy identifier or dotted property access (e.g. {@code ${agentLabel}},
+     * {@code ${params.agent}}). These represent variable references from the scripted
+     * reverse converter and should be emitted as bare Groovy without quoting.
+     */
+    private static boolean isBareExpressionRef(String s) {
+        if (s == null || s.length() < 4) return false;
+        if (!s.startsWith("${") || !s.endsWith("}")) return false;
+        // Must be ONLY ${expr} with nothing before/after
+        String inner = s.substring(2, s.length() - 1);
+        // Reject if there are nested ${} or it's empty
+        if (inner.isEmpty() || inner.contains("${") || inner.contains("}")) return false;
+        // Must be a valid Groovy identifier or dotted property path
+        return inner.matches("[a-zA-Z_$][a-zA-Z0-9_$.]*");
     }
 
     /**

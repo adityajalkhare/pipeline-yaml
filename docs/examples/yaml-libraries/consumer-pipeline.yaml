@@ -1,0 +1,50 @@
+pipeline:
+  agent: any
+
+  resources:
+    repositories:
+      - repository: platform
+        type: git
+        url: https://github.com/myorg/platform-lib.git
+        ref: v2.0.0
+        credentials: github-pat
+
+  yamlLibraries:
+    - name: platform
+      repository: platform
+      version: "2.0.0"
+
+  environment:
+    APP_NAME: my-service
+
+  stages:
+    - stage: Build
+      steps:
+        # Call a library step export
+        - use: platform/buildMaven
+          inputs:
+            goals: clean package
+            jdk: "21"
+
+    - stage: Get Version
+      steps:
+        # Call a library script export (returns a value into VERSION)
+        - use: platform/parseVersion
+          as: VERSION
+        - echo: "Building version ${VERSION}"
+
+    - stage: Integration Tests
+      # Call a library stage export (replaces this stage definition)
+      use: platform/integrationTest
+      inputs:
+        testSuite: src/test/integration
+        agent: linux-docker
+
+    - stage: Deploy
+      steps:
+        - use: platform/deployK8s
+          inputs:
+            namespace: my-service-dev
+            image: "registry.example.com/my-service:${VERSION}"
+            replicas: 3
+            environment: dev

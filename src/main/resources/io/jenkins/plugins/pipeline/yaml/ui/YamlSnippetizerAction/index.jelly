@@ -21,8 +21,7 @@
       </p>
 
       <h2>Basic Pipeline Structure</h2>
-        <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+        <pre class="yaml-syntax-code">pipeline:
   agent:
     label: built-in
   stages:
@@ -74,23 +73,20 @@ pipeline:
       </table>
 
       <h2>Agent Types</h2>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent: any          # any available agent
   stages:
     - stage: Build
       steps:
         - sh: mvn package</pre>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent:
     label: my-linux-node   # specific label
   stages:
     - stage: Build
       steps:
         - sh: make</pre>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent:
     docker:
       image: maven:3-jdk-11
@@ -99,8 +95,7 @@ pipeline:
     - stage: Build
       steps:
         - sh: mvn package</pre>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent:
     kubernetes:
       yaml: |
@@ -119,8 +114,7 @@ pipeline:
       <p>
         <code>when:</code> is a stage-level directive. The stage only runs if the condition is true.
       </p>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent: any
   stages:
     - stage: Deploy Main
@@ -150,8 +144,7 @@ pipeline:
       <p>
         <code>parameters:</code> is a pipeline-level directive. Values are available as <code>params.NAME</code>.
       </p>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent: any
   parameters:
     - string: { name: VERSION, defaultValue: '1.0' }
@@ -169,8 +162,7 @@ pipeline:
         <code>environment:</code> can be set at the pipeline level (all stages) or inside a single stage.
         Use <code>credentials:</code> to inject a Jenkins credential as a variable.
       </p>
-      <pre class="yaml-syntax-code">schemaVersion: 1
-pipeline:
+      <pre class="yaml-syntax-code">pipeline:
   agent: any
   environment:
     APP_NAME: my-app

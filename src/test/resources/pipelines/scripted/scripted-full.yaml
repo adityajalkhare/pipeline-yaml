@@ -1,0 +1,27 @@
+vars:
+  APP_NAME: myapp
+scripted:
+  agent: "build-node"
+  stages:
+    - stage: Checkout
+      steps:
+        - sh: "git checkout ."
+    - stage: Build
+      steps:
+        - sh: "docker build -t ${APP_NAME}:latest ."
+    - stage: Push
+      when:
+        expression: "env.BRANCH_NAME == 'main' || env.BRANCH_NAME == 'release'"
+      steps:
+        - sh: "docker push ${APP_NAME}:latest"
+    - stage: Deploy
+      when:
+        expression: "env.BRANCH_NAME == 'main'"
+      agent: "deploy-node"
+      steps:
+        - sh: "helm upgrade --install ${APP_NAME} ./chart"
+  post:
+    always:
+      - sh: "docker system prune -f"
+    failure:
+      - sh: "echo Deployment failed for ${APP_NAME}"

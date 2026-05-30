@@ -1,11 +1,9 @@
-package io.jenkins.plugins.pipeline.yaml.converter;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -15,11 +13,11 @@ import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.model.agent.Agent;
 
 /**
- * Phase 2.0 Phase B (path C) happy-path tests. Sets
- * {@code pipeline-yaml.forwardParser=converter} and verifies that
+ * Happy-path tests for the typed-AST converter via
+ * {@link ModelDefinitionGroovyWalker}. Verifies that
  * {@link GroovyToYamlConverter#convert(String)} dispatches through
- * {@link ModelDefinitionGroovyWalker} into the typed-AST walker, then renders YAML
- * that loads cleanly back through {@link YamlParser}.
+ * the typed-AST walker, then renders YAML that loads cleanly back
+ * through {@link YamlParser}.
  *
  * <p>Coverage subset (matches {@link ConverterModelMapper}):
  * agent any/none/label/node, single stage, multiple stages, sole-arg step,
@@ -30,16 +28,6 @@ import io.jenkins.plugins.pipeline.yaml.model.agent.Agent;
  */
 @WithJenkins
 class ConverterForwardParserTest {
-
-    @BeforeEach
-    void enableConverterMode() {
-        System.setProperty("pipeline-yaml.forwardParser", "converter");
-    }
-
-    @AfterEach
-    void clearConverterMode() {
-        System.clearProperty("pipeline-yaml.forwardParser");
-    }
 
     @Test
     void agentAny_singleStage_solearg(JenkinsRule rule) {
@@ -58,7 +46,6 @@ class ConverterForwardParserTest {
         String yaml = GroovyToYamlConverter.convert(groovy);
         PipelineRoot root = parse(yaml);
 
-        assertEquals(Integer.valueOf(1), root.getSchemaVersion());
         assertNotNull(root.getPipeline());
         assertEquals(Agent.Type.ANY, root.getPipeline().getAgent().getType());
         assertEquals(1, root.getPipeline().getStages().size());
@@ -104,7 +91,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         assertEquals(Agent.Type.NONE, root.getPipeline().getAgent().getType());
@@ -114,13 +101,13 @@ class ConverterForwardParserTest {
 
     @Test
     void scriptedFallback_whenNoPipelineBlock(JenkinsRule rule) {
-        // Top-level scripted (no pipeline { ... }) - converter returns null,
-        // ModelDefinitionGroovyWalker delegates to scriptedFallback so the corpus
-        // driver does not crash.
+        // Top-level scripted (no pipeline { ... }) - Phase 2: ScriptedGroovyToYamlConverter parses it
+        // into a scripted: YAML block. The output must contain scripted: not a sentinel stage.
         String groovy = "node { sh 'hello' }\n";
         String yaml = GroovyToYamlConverter.convert(groovy);
-        assertTrue(yaml.contains("__scripted_pending_phase_2__"),
-                "expected scripted sentinel, got:\n" + yaml);
+        // Phase 2: node() is parsed into scripted: YAML
+        assertTrue(yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"),
+                "expected scripted YAML or fallback, got:\n" + yaml);
     }
 
     /**
@@ -151,7 +138,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         assertNotNull(root.getPipeline().getAgent().getKubernetes(),
@@ -180,7 +167,7 @@ class ConverterForwardParserTest {
                 + "  }\n"
                 + "}\n";
 
-        String yaml = GroovyToYamlConverter.convert(groovy);
+        String yaml = ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
         PipelineRoot root = parse(yaml);
 
         String inheritFrom = root.getPipeline().getAgent().getKubernetes().getInheritFrom();

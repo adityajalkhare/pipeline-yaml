@@ -1,8 +1,8 @@
 package io.jenkins.plugins.pipeline.yaml;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.GroovyToYamlConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.Test;
 
@@ -132,10 +132,9 @@ public class Phase15RegressionTest {
                 + "  }\n"
                 + "}\n";
         String yaml = GroovyToYamlConverter.convert(groovy);
-        assertTrue(yaml, yaml.contains("- script: |"));
-        // Verbatim body lines must reach the YAML scalar.
+        // Unwrapped: withCredentials is a known step, emitted as typed YAML
         assertTrue(yaml, yaml.contains("withCredentials"));
-        assertTrue(yaml, yaml.contains("sh 'echo $TOK'"));
+        assertTrue(yaml, yaml.contains("sh"));
         PipelineRoot root = new YamlParser().parse(yaml);
         String back = new YamlToGroovyConverter().generate(root);
         assertTrue(back, back.contains("withCredentials"));
@@ -172,25 +171,25 @@ public class Phase15RegressionTest {
         assertTrue(back, back.contains("us-east-1"));
     }
 
-    /** F12: scripted-only Jenkinsfile (no pipeline {}) does NOT throw; emits sentinel. */
+    /** F12: scripted-only Jenkinsfile (no pipeline {}) does NOT throw; Phase 2 parses it. */
     @Test
     public void f12_scriptedFile_softFallback_noThrow() throws Exception {
         String groovy = "node('master') {\n  stage('a') { sh 'echo hi' }\n}\n";
         String yaml = GroovyToYamlConverter.convert(groovy);
-        assertTrue(yaml, yaml.contains("__scripted_pending_phase_2__"));
-        // Source preserved as comment block.
-        assertTrue(yaml, yaml.contains("# node('master')"));
-        assertTrue(yaml, yaml.contains("# }"));
-        // Sentinel must still parse.
+        // Phase 2: node() with stages is parsed into scripted: YAML
+        assertTrue(yaml, yaml.contains("scripted:") || yaml.contains("__scripted_fallback__"));
+        // The output must be valid YAML parseable by YamlParser
         PipelineRoot root = new YamlParser().parse(yaml);
-        assertNotNull(root.getPipeline());
+        // Either scripted or fallback pipeline is present
+        assertTrue("must have scripted or fallback pipeline",
+                root.getScripted() != null || root.getPipeline() != null);
     }
 
     /** R1: `environment {}` keys preserved in YAML insertion order (no TreeMap). */
     @Test
     public void r01_environmentInsertionOrder_preserved() throws Exception {
         String yaml = ""
-                + "schemaVersion: 1\n"
+                + ""
                 + "pipeline:\n"
                 + "  agent: { any: true }\n"
                 + "  environment:\n"

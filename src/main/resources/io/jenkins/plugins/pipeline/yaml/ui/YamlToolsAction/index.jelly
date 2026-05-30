@@ -36,8 +36,7 @@
               </button>
             </div>
             <div class="yaml-input-wrapper">
-              <textarea id="yaml-input" rows="28" class="yaml-preview-input">schemaVersion: 1
-pipeline:
+              <textarea id="yaml-input" rows="28" class="yaml-preview-input">pipeline:
   agent: any
   stages:
     - stage: Build

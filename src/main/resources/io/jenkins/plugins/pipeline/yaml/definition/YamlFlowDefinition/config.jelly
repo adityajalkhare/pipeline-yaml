@@ -4,7 +4,7 @@
   <f:radioBlock name="source" value="inline" title="Inline YAML"
       checked="${instance == null || instance.source == 'inline'}" inline="true">
     <f:entry title="YAML" field="yaml"
-        description="Paste your pipeline YAML here. Must start with 'schemaVersion: 1' and a 'pipeline:' block.">
+        description="Paste your pipeline YAML here. Must contain a 'pipeline:' block.">
       <f:textarea field="yaml"
                   codemirror-mode="yaml"
                   codemirror-config='"lineNumbers": true, "tabSize": 2, "indentUnit": 2, "indentWithTabs": false'

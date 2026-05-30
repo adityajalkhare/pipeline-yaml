@@ -1,4 +1,4 @@
-package io.jenkins.plugins.pipeline.yaml.converter;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,13 +24,16 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTPipelineDef;
 import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
 
 /**
- * Phase 2.0 Phase B (path C): forward parser that delegates to upstream
+ * Primary reverse-converter path: delegates to upstream
  * {@code pipeline-model-definition}'s {@code Converter.scriptToPipelineDef},
  * walks the typed {@link ModelASTPipelineDef} into our {@link PipelineRoot}
  * via {@link ConverterModelMapper}, then renders it back to YAML text using a
  * handwritten subset emitter.
  *
- * <p>Selected at runtime via {@code -Dpipeline-yaml.forwardParser=converter}.
+ * <p>Invoked automatically by {@link GroovyToYamlConverter#convert(String)}.
+ * When this path fails (plugin-specific extensions that the model-definition
+ * parser does not understand), the caller falls back to the pattern-based
+ * Block-IR parser.
  *
  * <p><b>Why a handwritten emitter</b>: our YAML model uses heavy custom
  * Jackson <em>deserializers</em> (Step, Agent, Triggers, Options, ...) but no
@@ -47,7 +50,7 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
  *
  * <p><b>Failure mode</b>: if {@code Converter.scriptToPipelineDef} throws or
  * returns {@code null} (no parseable {@code pipeline { ... }} block), this
- * parser delegates to {@link GroovyToYamlConverter#scriptedFallback(String)}
+ * parser delegates to {@link GroovyToYamlConverter#scriptedFallback(String, String)}
  * so corpus runs do not crash.
  */
 final class ModelDefinitionGroovyWalker {
@@ -72,10 +75,10 @@ final class ModelDefinitionGroovyWalker {
             // GAP-CONVERTER-PARSE-FAILURE: pipeline-model parser raises a wide
             // range of exceptions for malformed / scripted / plugin-only input.
             // Fall through to the scripted sentinel to keep downstream stable.
-            return GroovyToYamlConverter.scriptedFallback(groovy);
+            return GroovyToYamlConverter.scriptedFallback(groovy, e.getMessage());
         }
         if (def == null) {
-            return GroovyToYamlConverter.scriptedFallback(groovy);
+            return GroovyToYamlConverter.scriptedFallback(groovy, "no pipeline block found");
         }
         // Strip source locations so any future round-trip (.toJSON / equals)
         // stays positional-noise-free; the AST walker doesn't depend on them.
@@ -89,7 +92,6 @@ final class ModelDefinitionGroovyWalker {
 
     private static String emit(PipelineRoot root) {
         StringBuilder sb = new StringBuilder();
-        sb.append("schemaVersion: ").append(root.getSchemaVersion() == null ? 1 : root.getSchemaVersion()).append('\n');
         if (root.getPipeline() != null) {
             sb.append("pipeline:\n");
             emitPipeline(root.getPipeline(), sb, "  ");

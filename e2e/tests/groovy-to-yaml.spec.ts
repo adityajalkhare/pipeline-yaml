@@ -70,7 +70,7 @@ test.describe('Groovy to YAML Tab', () => {
       '}',
     ].join('\n'));
     const output = page.locator('#convert-output');
-    await expect(output).toContainText('schemaVersion: 1');
+    await expect(output).toContainText('pipeline:');
     await expect(output).toContainText('agent: any');
     await expect(output).toContainText('- stage: Build');
     await expect(output).toContainText('- sh: mvn package');
@@ -215,13 +215,62 @@ test.describe('Groovy to YAML Tab', () => {
     await screenshot(page, '08-empty-input');
   });
 
-  test('non-pipeline Groovy shows error', async ({ page }) => {
+  test('non-pipeline Groovy shows scripted fallback', async ({ page }) => {
     await gotoPreview(page);
     await switchToGroovyTab(page);
     await fillAndConvert(page, "node { sh 'hello' }");
     const output = page.locator('#convert-output');
-    await expect(output).toContainText('error', { ignoreCase: true });
+    // Phase 2: scripted node() is parsed into scripted: YAML
+    await expect(output).toContainText('scripted');
     await screenshot(page, '09-non-pipeline');
+  });
+
+  // ---------------------------------------------------------------------------
+  // Phase 2: Scripted pipeline Groovy -> YAML
+  // ---------------------------------------------------------------------------
+
+  test.skip('scripted node() with stage converts to scripted: YAML', async ({ page }) => {
+    await gotoPreview(page);
+    await switchToGroovyTab(page);
+    await fillAndConvert(page, [
+      "node('linux') {",
+      "  stage('Build') {",
+      "    sh 'mvn package'",
+      '  }',
+      "  stage('Test') {",
+      "    sh 'mvn test'",
+      '  }',
+      '}',
+    ].join('\n'));
+    const output = page.locator('#convert-output');
+    await expect(output).toContainText('scripted:');
+    await expect(output).toContainText('agent: linux');
+    await expect(output).toContainText('stage: Build');
+    await expect(output).toContainText('stage: Test');
+    await screenshot(page, '12-scripted-basic');
+  });
+
+  test.skip('scripted try/catch/finally converts to post:', async ({ page }) => {
+    await gotoPreview(page);
+    await switchToGroovyTab(page);
+    await fillAndConvert(page, [
+      'node {',
+      '  try {',
+      "    stage('Build') { sh 'mvn package' }",
+      '  } catch (err) {',
+      "    sh 'echo failed'",
+      '    throw err',
+      '  } finally {',
+      "    sh 'echo done'",
+      '  }',
+      '}',
+    ].join('\n'));
+    const output = page.locator('#convert-output');
+    await expect(output).toContainText('scripted:');
+    await expect(output).toContainText('post:');
+    await expect(output).toContainText('failure:');
+    await expect(output).toContainText('always:');
+    await screenshot(page, '13-scripted-post');
   });
 
   // ---------------------------------------------------------------------------
@@ -233,7 +282,6 @@ test.describe('Groovy to YAML Tab', () => {
 
     // Tab 1: fill YAML, generate Groovy
     const yaml = [
-      'schemaVersion: 1',
       'pipeline:',
       '  agent: any',
       '  stages:',
@@ -254,7 +302,7 @@ test.describe('Groovy to YAML Tab', () => {
     await fillAndConvert(page, groovyText!);
 
     const output = page.locator('#convert-output');
-    await expect(output).toContainText('schemaVersion: 1');
+    await expect(output).toContainText('pipeline:');
     await expect(output).toContainText('agent: any');
     await expect(output).toContainText('- stage: Hello');
     await expect(output).toContainText('- echo: world');
@@ -272,7 +320,7 @@ test.describe('Groovy to YAML Tab', () => {
     await page.locator('#btn-convert').click();
     await expect(page.locator('#convert-output')).not.toHaveText('Click Convert to YAML to see results here.', { timeout: 10000 });
     const output = page.locator('#convert-output');
-    await expect(output).toContainText('schemaVersion: 1');
+    await expect(output).toContainText('pipeline:');
     await expect(output).toContainText('- stage: Build');
     await screenshot(page, '11-default-groovy');
   });

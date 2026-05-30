@@ -1,0 +1,5 @@
+steps:
+  - sh: "java -version"
+  - sh: |
+      export MAVEN_OPTS="${{ inputs.mavenOpts }}"
+      mvn ${{ inputs.goals }} -Djdk=${{ inputs.jdk }}

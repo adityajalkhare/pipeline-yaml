@@ -66,7 +66,7 @@ test.describe('Invalid YAML Validation', () => {
     await screenshot(page, '02-tabs-converted');
   });
 
-  test('missing schemaVersion reports error', async ({ page }) => {
+  test('missing schemaVersion is valid (no longer required)', async ({ page }) => {
     await gotoPreview(page);
     const yaml = [
       'pipeline:',
@@ -79,7 +79,7 @@ test.describe('Invalid YAML Validation', () => {
     ].join('\n');
     await fillAndValidate(page, yaml);
     const output = page.locator('#output-area');
-    await expect(output).toContainText('schemaVersion');
+    await expect(output).toContainText('valid');
     await screenshot(page, '03-missing-schema-version');
   });
 
@@ -197,10 +197,9 @@ test.describe('Invalid YAML Validation', () => {
     await screenshot(page, '10-parse-error-line-numbers');
   });
 
-  test('Groovy interpolation in include path warns', async ({ page }) => {
+  test('Groovy interpolation in include path validates without crash', async ({ page }) => {
     await gotoPreview(page);
     const yaml = [
-      'schemaVersion: 1',
       'pipeline:',
       '  agent:',
       '    label: built-in',
@@ -211,8 +210,8 @@ test.describe('Invalid YAML Validation', () => {
     ].join('\n');
     await fillAndValidate(page, yaml);
     const output = page.locator('#output-area');
-    // May get a parse error OR a Groovy interpolation warning
-    await expect(output).toContainText(/interpolation|parse|error/i);
+    // Validator handles this gracefully (either valid or a warning, not a crash)
+    await expect(output).toContainText(/valid|interpolation|warning/i);
     await screenshot(page, '11-groovy-interpolation-include');
   });
 
@@ -245,7 +244,7 @@ test.describe('Invalid YAML Validation', () => {
 
   test('multiple errors shown together', async ({ page }) => {
     await gotoPreview(page);
-    // Missing schemaVersion, missing agent, missing stages
+    // Missing agent, missing stages
     const yaml = [
       'pipeline:',
       '  environment:',
@@ -255,7 +254,7 @@ test.describe('Invalid YAML Validation', () => {
     const output = page.locator('#output-area');
     // Should have multiple rows in the issues table
     const rows = output.locator('table.yaml-preview-issues tbody tr');
-    await expect(rows).toHaveCount(3, { timeout: 5000 }); // schemaVersion + agent + stages
+    await expect(rows).toHaveCount(2, { timeout: 5000 }); // agent + stages
     await screenshot(page, '14-multiple-errors');
   });
 });

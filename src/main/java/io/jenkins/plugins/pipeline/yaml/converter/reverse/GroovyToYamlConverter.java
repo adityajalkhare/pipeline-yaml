@@ -1,4 +1,4 @@
-package io.jenkins.plugins.pipeline.yaml.converter;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,70 +21,28 @@ public final class GroovyToYamlConverter {
 
     private GroovyToYamlConverter() {}
 
-    /**
-     * Phase 2 step 2.0: forward-parser feature flag.
-     *
-     * <p>{@code -Dpipeline-yaml.forwardParser=legacy} (default) selects the
-     * existing line-and-indent walker. {@code =ast} selects the new AST-based
-     * walker (skeleton in C1, real impl C2 onward). Both produce the same
-     * {@link Block} IR; downstream visitors are unchanged.
-     */
-    static final String FORWARD_PARSER_PROP = "pipeline-yaml.forwardParser";
-
-    static GroovyWalker selectForwardParser() {
-        String v = System.getProperty(FORWARD_PARSER_PROP, "legacy");
-        return switch (v) {
-            case "ast" -> new AstGroovyWalker();
-            case "legacy" -> new LineIndentGroovyWalker();
-            // "converter" is dispatched at the top of convert() before the Block-IR
-            // path runs - it does not fit the GroovyWalker SPI. Reaching this
-            // branch means convert() was bypassed; treat as a programming error.
-            case "converter" -> throw new IllegalStateException(
-                    "forwardParser=converter must be dispatched at convert() entry, not via selectForwardParser().");
-            default -> throw new IllegalArgumentException(
-                    "Unknown " + FORWARD_PARSER_PROP + " value: '" + v + "'. Expected 'legacy', 'ast', or 'converter'.");
-        };
-    }
-
     // -- Public entry point -------------------------------------------------
 
     public static String convert(String groovy) {
         if (groovy == null || groovy.isBlank())
             throw new IllegalArgumentException("Groovy input is empty.");
 
-        // Phase 2.0 Phase B (path C): when forwardParser=converter, dispatch to the
-        // typed-AST path that calls pipeline-model-definition's Converter and walks
-        // ModelASTPipelineDef directly into PipelineRoot. This bypasses the entire
-        // Block-IR/line-walker pipeline. Plan tracks deletion of legacy/ast paths
-        // once converter mode hits the parity bar; until then both coexist behind
-        // the flag.
-        if ("converter".equals(System.getProperty(FORWARD_PARSER_PROP, "legacy"))) {
-            return ModelDefinitionGroovyWalker.convertGroovyToYaml(groovy);
-        }
-
-        // Pitfall #97 / GAP-AST-CRLF-LINE-ENDINGS: real-world Jenkinsfiles authored on Windows
-        // (or pulled through a Windows git client without `core.autocrlf`) use CRLF line endings.
-        // The forward parser splits on `\n` only, leaving a trailing `\r` on every line. Every
-        // step matcher anchors on `$`, so a trailing `\r` defeats matchers like the heredoc-step
-        // regex `^(sh|bat|...)\s*('''|""").*('''|""")$` and the line falls through to the literal
-        // fallback. Normalise CRLF -> LF at the single entry point so every downstream consumer
-        // (legacy parser, AST parser, leaf step matchers, regex anchors) sees clean LF input.
+        // Normalise CRLF -> LF so downstream regex anchors match cleanly.
         groovy = groovy.replace("\r\n", "\n").replace("\r", "\n");
 
         List<String> lines = List.of(groovy.split("\n", -1));
         var sb = new StringBuilder();
-        sb.append("schemaVersion: 1\n");
 
         // Find "pipeline {" block
         int pipelineStart = findBlockOpen(lines, 0, "pipeline");
         if (pipelineStart < 0) {
-            // Phase 1.5 step 1.5.8: scripted-pipeline soft fallback (F12).
-            // No `pipeline { ... }` block found - this is either a scripted Jenkinsfile
-            // (`node { ... }` at top level) or a malformed input. Rather than throwing
-            // and crashing the corpus driver, emit a sentinel pipeline whose body
-            // carries the original source verbatim as a `# `-comment block. Phase 2
-            // will replace this stub with proper typed scripted decomposition.
-            return scriptedFallback(groovy);
+        // No `pipeline { ... }` block found - try scripted pipeline parser.
+            try {
+                return io.jenkins.plugins.pipeline.yaml.converter.reverse.ScriptedGroovyToYamlConverter.parse(groovy);
+            } catch (IllegalArgumentException parseEx) {
+                // Neither declarative nor recognised scripted shape. Emit a safe sentinel.
+                return scriptedFallback(groovy, parseEx.getMessage());
+            }
         }
 
         // Convert any preamble before pipeline (vars, properties).
@@ -92,7 +50,7 @@ public final class GroovyToYamlConverter {
         StringBuilder helpersSb = new StringBuilder();
         convertPreamble(lines, 0, pipelineStart, sb, helpersSb);
 
-        Block pipelineBlock = selectForwardParser().parsePipelineBlock(lines, pipelineStart);
+        Block pipelineBlock = parseBlock(lines, pipelineStart);
         sb.append("pipeline:\n");
         // Libraries from @Library annotation belong inside pipeline:
         convertLibrariesPreamble(lines, 0, pipelineStart, sb);
@@ -109,24 +67,21 @@ public final class GroovyToYamlConverter {
     }
 
     /**
-     * Phase 1.5 step 1.5.8: emit a sentinel YAML pipeline carrying the original
-     * Groovy verbatim as a comment block when no `pipeline { ... }` is found
-     * (typically a top-level scripted Jenkinsfile). Phase 2 will replace this
-     * stub with proper typed scripted decomposition.
+     * Emits a sentinel YAML pipeline carrying the original Groovy verbatim as a
+     * comment block when scripted parsing fails (unrecognised shape or compile error).
      */
-    static String scriptedFallback(String groovy) {
+    static String scriptedFallback(String groovy, String reason) {
         StringBuilder out = new StringBuilder();
-        out.append("# TODO: scripted pipelines pending Phase 2 typed conversion\n");
-        out.append("# No `pipeline { ... }` block found - source preserved verbatim below:\n");
+        out.append("# Scripted pipeline - could not parse: ").append(reason).append("\n");
+        out.append("# Original source preserved verbatim below:\n");
         for (String l : groovy.split("\n", -1)) {
             out.append("# ").append(l).append("\n");
         }
-        out.append("schemaVersion: 1\n");
         out.append("pipeline:\n");
         out.append("  agent:\n");
         out.append("    any: true\n");
         out.append("  stages:\n");
-        out.append("    - stage: __scripted_pending_phase_2__\n");
+        out.append("    - stage: __scripted_fallback__\n");
         out.append("      steps: []\n");
         return out.toString();
     }
@@ -174,7 +129,6 @@ public final class GroovyToYamlConverter {
             for (String l : originalGroovy.split("\\n", -1)) {
                 out.append("# ").append(l).append("\n");
             }
-            out.append("schemaVersion: 1\n");
             out.append("pipeline:\n");
             out.append("  agent:\n");
             out.append("    any: true\n");
@@ -350,9 +304,7 @@ public final class GroovyToYamlConverter {
      * symmetric input-side {@code YamlParser.convertLeadingTabs} tolerance (Rule 5).
      */
     static String yamlBlockScalarLine(String s) {
-        if (s == null) return "";
-        if (s.indexOf('\t') < 0) return s;
-        return s.replace("\t", "    ");
+        return GroovyParsingUtils.yamlBlockScalarLine(s);
     }
 
     /** Counts non-overlapping occurrences of {@code '''} in {@code s} (legacy single-flavour helper). */
@@ -383,33 +335,12 @@ public final class GroovyToYamlConverter {
 
     /** Returns true if the line has unbalanced parentheses or brackets (more open than close). */
     static boolean hasUnbalancedBrackets(String s) {
-        return bracketBalance(s) > 0;
+        return GroovyParsingUtils.hasUnbalancedBrackets(s);
     }
 
     /** Counts open-vs-close balance of {@code (}/{@code [} (positive = more opens), ignoring strings. */
     static int bracketBalance(String s) {
-        int balance = 0;
-        boolean inSingle = false, inDouble = false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
-            if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
-            if (c == '\'' && i + 2 < s.length() && s.charAt(i+1) == '\'' && s.charAt(i+2) == '\'') {
-                i += 3;
-                while (i < s.length()) {
-                    if (i + 2 < s.length() && s.charAt(i) == '\'' && s.charAt(i+1) == '\'' && s.charAt(i+2) == '\'') {
-                        i += 2; break;
-                    }
-                    i++;
-                }
-                continue;
-            }
-            if (c == '\'') inSingle = true;
-            else if (c == '"') inDouble = true;
-            else if (c == '(' || c == '[') balance++;
-            else if (c == ')' || c == ']') balance--;
-        }
-        return balance;
+        return GroovyParsingUtils.bracketBalance(s);
     }
 
     /** Find line index where 'keyword {' appears at given indent level, starting from startLine. */
@@ -924,9 +855,10 @@ public final class GroovyToYamlConverter {
                 Matcher bd = PAT_BUILD_DISCARDER.matcher(line);
                 if (bd.matches()) {
                     sb.append(pad).append("  - buildDiscarder:\n");
+                    sb.append(pad).append("      logRotator:\n");
                     Map<String, String> args = parseNamedArgs(bd.group(1));
                     for (var e : args.entrySet()) {
-                        sb.append(pad).append("      ").append(e.getKey()).append(": ").append(e.getValue()).append("\n");
+                        sb.append(pad).append("        ").append(e.getKey()).append(": ").append(GroovyParsingUtils.yamlValuePreservingType(e.getValue())).append("\n");
                     }
                     continue;
                 }
@@ -936,15 +868,16 @@ public final class GroovyToYamlConverter {
                     String name = m.group(1);
                     String args = m.group(2).trim();
                     if (args.isEmpty()) {
-                        sb.append(pad).append("  - ").append(name).append(": true\n");
+                        sb.append(pad).append("  - ").append(name).append(": {}\n");
                     } else if (args.contains(":")) {
                         sb.append(pad).append("  - ").append(name).append(":\n");
                         Map<String, String> params = parseNamedArgs(args);
                         for (var e : params.entrySet()) {
                             sb.append(pad).append("      ").append(e.getKey()).append(": ")
-                              .append(yamlValue(stripQuotes(e.getValue()))).append("\n");
+                              .append(GroovyParsingUtils.yamlValuePreservingType(e.getValue())).append("\n");
                         }
                     } else {
+                        // Positional scalar arg for options: emit compact form (e.g. retry: 2)
                         sb.append(pad).append("  - ").append(name).append(": ").append(yamlValue(stripQuotes(args))).append("\n");
                     }
                 }
@@ -1216,20 +1149,104 @@ public final class GroovyToYamlConverter {
     }
 
     /**
-     * Phase 1.5 step 1.5.3 (FULL): emit a parsed Block whose registry bodyKind is
-     * RAW_GROOVY_BODY as a YAML step with `|`-style scalar body. The body is the
-     * verbatim Groovy source of the closure children, recursively re-serialized so
-     * that nested control-flow / withCredentials / parallel blocks survive the
-     * indent-based parser's decomposition. If the header is a function call (e.g.
-     * `withEnv(['A=1'])`), its args are NOT emitted here - that path is reserved
-     * for steps like `script {}` whose entire identity is body. The narrow set
-     * of registry-marked RAW_GROOVY_BODY steps today is just `script`; future
-     * additions land here without code changes.
+     * Returns true if every child in the list is recognizable as a typed step or
+     * control-flow construct that {@link #convertStepChildren} can handle. Used to
+     * decide whether to unwrap a {@code script {}} block into typed YAML.
+     */
+    static boolean allChildrenConvertible(List<Object> children) {
+        if (children.isEmpty()) return false;
+        for (Object child : children) {
+            if (child instanceof Block block) {
+                if (!isBlockConvertible(block)) return false;
+            } else if (child instanceof String line) {
+                if (!isLineConvertible(line)) return false;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isBlockConvertible(Block block) {
+        String hdr = block.header;
+        // Typed control-flow
+        if (hdr.startsWith("if (") || hdr.startsWith("if(")) return true;
+        if (hdr.startsWith("} else if (") || hdr.startsWith("} else if(")) return true;
+        if (hdr.equals("} else")) return true;
+        if (hdr.equals("try")) return true;
+        if (hdr.startsWith("} catch") || hdr.startsWith("} finally")) return true;
+        if (hdr.startsWith("while (") || hdr.startsWith("while(")) return true;
+        if (hdr.startsWith("switch (") || hdr.startsWith("switch(")) return true;
+        if (hdr.contains(".each {") || hdr.contains(".each{")) return true;
+        // StepRegistry wrapper step (retry, timeout, withCredentials, etc.)
+        String stepName = extractHeaderStepName(hdr);
+        if (stepName != null) {
+            var entry = io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.instance().get(stepName);
+            if (entry != null) return true;
+        }
+        return false;
+    }
+
+    private static boolean isLineConvertible(String line) {
+        if (line.isEmpty()) return true;
+        // Comment
+        if (line.startsWith("//")) return true;
+        // checkout scm
+        if (line.equals("checkout scm") || line.startsWith("checkout(scm")) return true;
+        // def VAR = step(...) capture pattern
+        if (PAT_DEF_CAPTURE.matcher(line).matches()) return true;
+        // step 'arg' or step "arg"
+        if (PAT_SIMPLE_STEP.matcher(line).matches()) return true;
+        // step(args)
+        if (PAT_FUNC_CALL.matcher(line).matches()) {
+            String name = line.substring(0, line.indexOf('('));
+            var entry = io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.instance().get(name);
+            if (entry != null) return true;
+            // Common built-in steps not always seeded in offline registry
+            if (name.matches("echo|sh|bat|powershell|error|unstable|warnError|sleep|pwd|deleteDir|dir|fileExists|isUnix|readFile|writeFile|stash|unstash|mail|junit|archiveArtifacts|fingerprint|publishHTML|step|wrap|node|ws|library|libraryResource|catchError|retry|timeout|waitUntil|withEnv|withCredentials|lock|parallel|input|milestone")) {
+                return true;
+            }
+        }
+        // Bareword step with named args: stepName key: val
+        Matcher bareword = PAT_BAREWORD_NAMED_ARGS.matcher(line);
+        if (bareword.matches()) {
+            String name = bareword.group(1);
+            var entry = io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.instance().get(name);
+            if (entry != null) return true;
+            if (name.matches("echo|sh|bat|powershell|error|unstable|warnError|sleep|pwd|deleteDir|dir|fileExists|isUnix|readFile|writeFile|stash|unstash|mail|junit|archiveArtifacts|fingerprint|publishHTML|step|wrap|node|ws|library|libraryResource|catchError|retry|timeout|waitUntil|withEnv|withCredentials|lock|parallel|input|milestone|git|checkout|properties")) {
+                return true;
+            }
+        }
+        // Heredoc step: sh '''...''' or sh """..."""
+        if (line.matches("(?s)^(sh|bat|powershell|script|writeFile)\\s*('''|\"\"\").*")) return true;
+        // Assignment or def = not a step
+        if (line.startsWith("def ") || line.startsWith("int ") || line.startsWith("String ")
+                || line.startsWith("boolean ") || line.startsWith("List ")
+                || line.startsWith("Map ")) return false;
+        if (PAT_ASSIGNMENT.matcher(line).matches() && !PAT_DEF_CAPTURE.matcher(line).matches()) return false;
+        // return, throw, assert
+        if (line.startsWith("return") || line.startsWith("throw ") || line.startsWith("assert ")) return false;
+        return false;
+    }
+
+    /**
+     * Emit a parsed Block whose registry bodyKind is RAW_GROOVY_BODY as a YAML step
+     * with {@code |}-style scalar body.
      */
     static void emitRawGroovyBodyStep(String stepName, String hdr, Block block,
                                        StringBuilder sb, int indent) {
         String pad = " ".repeat(indent);
-        // For now only stepName-only (`script`) is registered as RAW_GROOVY_BODY.
+
+        // Script-unwrap: if this is a bare `script {}` block and ALL children are
+        // recognizable as typed steps/control-flow, unwrap the script wrapper and
+        // dispatch children through the normal step conversion path. This recovers
+        // typed YAML (if:, each:, while:, switch:, try:, registry steps) from the
+        // `script {}` wrapper that the forward converter adds for Declarative Pipeline.
+        if ("script".equals(stepName) && hdr.equals(stepName) && allChildrenConvertible(block.children)) {
+            convertStepChildren(block.children, sb, indent);
+            return;
+        }
+
         // If the header has an arg list (function call form) we still render the
         // body verbatim and prepend the args as a `# args: ...` comment so we never
         // silently drop them. This keeps the path generic for future entries.
@@ -1264,9 +1281,35 @@ public final class GroovyToYamlConverter {
     static void serializeBlockChildAsGroovy(Object child, StringBuilder out, int indent) {
         String pad = " ".repeat(indent);
         if (child instanceof String line) {
-            out.append(pad).append(line).append("\n");
+            if (line.contains("\n")) {
+                // Multi-line string (e.g. joined heredoc): dedent to minimum common indent
+                String[] parts = line.split("\n", -1);
+                int minIndent = Integer.MAX_VALUE;
+                for (int k = 1; k < parts.length; k++) { // skip first line (inline with step)
+                    if (!parts[k].trim().isEmpty()) {
+                        minIndent = Math.min(minIndent, leadingSpaces(parts[k]));
+                    }
+                }
+                if (minIndent == Integer.MAX_VALUE) minIndent = 0;
+                out.append(pad).append(parts[0]).append("\n");
+                for (int k = 1; k < parts.length; k++) {
+                    String p = parts[k];
+                    String stripped = (p.length() > minIndent) ? p.substring(minIndent) : p.trim();
+                    out.append(pad).append("    ").append(stripped).append("\n");
+                }
+            } else {
+                out.append(pad).append(line).append("\n");
+            }
         } else if (child instanceof Block sub) {
-            out.append(pad).append(sub.header).append(" {\n");
+            // Detect closure header: unbalanced '{' means '->' was stripped during parse.
+            // e.g. header "items.each { svc" → emit "items.each { svc ->\n"
+            long opens = sub.header.chars().filter(c -> c == '{').count();
+            long closes = sub.header.chars().filter(c -> c == '}').count();
+            if (opens > closes) {
+                out.append(pad).append(sub.header).append(" ->\n");
+            } else {
+                out.append(pad).append(sub.header).append(" {\n");
+            }
             for (Object sc : sub.children) {
                 serializeBlockChildAsGroovy(sc, out, indent + 4);
             }
@@ -1601,12 +1644,11 @@ public final class GroovyToYamlConverter {
     }
 
     /**
-     * Look up the YAML key for a single quoted positional arg of {@code stepName}.
-     * Returns the registry's {@code positionalArgName}, or {@code "path"} as the
-     * historical fallback for steps with no registry entry. Replaces the former
-     * hardcoded `name.equals("ansiColor") -> "colorMapName"` switch (Phase 4.E).
+     * Look up the YAML key for a single positional arg of {@code stepName}.
+     * Returns the registry's {@code positionalArgName}, or {@code fallback} when
+     * the step has no registry entry.
      */
-    private static String positionalArgKeyFor(String stepName) {
+    private static String positionalArgKeyFor(String stepName, String fallback) {
         try {
             StepRegistry.StepDescriptorEntry entry = StepRegistry.instance().get(stepName);
             if (entry != null && entry.getPositionalArgName() != null) {
@@ -1615,23 +1657,17 @@ public final class GroovyToYamlConverter {
         } catch (Throwable ignore) {
             // Offline / no registry available: fall through to legacy default.
         }
-        return "path";
+        return fallback;
     }
 
-    /**
-     * Same as {@link #positionalArgKeyFor} but the historical fallback is {@code "count"}
-     * for the numeric-arg branch (originally serving {@code retry(3)}).
-     */
+    /** Positional arg key with "path" fallback (quoted-string branch). */
+    private static String positionalArgKeyFor(String stepName) {
+        return positionalArgKeyFor(stepName, "path");
+    }
+
+    /** Positional arg key with "count" fallback (numeric-arg branch). */
     private static String positionalArgKeyForNumeric(String stepName) {
-        try {
-            StepRegistry.StepDescriptorEntry entry = StepRegistry.instance().get(stepName);
-            if (entry != null && entry.getPositionalArgName() != null) {
-                return entry.getPositionalArgName();
-            }
-        } catch (Throwable ignore) {
-            // Offline / no registry available: fall through to legacy default.
-        }
-        return "count";
+        return positionalArgKeyFor(stepName, "count");
     }
 
     /**
@@ -2536,7 +2572,7 @@ public final class GroovyToYamlConverter {
                             sb.append(pad).append("      values:\n");
                             String vals = v.group(1);
                             for (String val : splitTopLevel(stripBrackets(vals), ',')) {
-                                sb.append(pad).append("        - ").append(yamlValue(stripQuotes(val.trim()))).append("\n");
+                                sb.append(pad).append("        - ").append(GroovyParsingUtils.yamlValuePreservingType(val.trim())).append("\n");
                             }
                         }
                     }
@@ -2562,7 +2598,7 @@ public final class GroovyToYamlConverter {
                                 if (v.matches()) {
                                     sb.append(pad).append("          ").append(v.group(1)).append(":\n");
                                     for (String val : splitTopLevel(stripBrackets(v.group(2)), ',')) {
-                                        sb.append(pad).append("            - ").append(yamlValue(stripQuotes(val.trim()))).append("\n");
+                                        sb.append(pad).append("            - ").append(GroovyParsingUtils.yamlValuePreservingType(val.trim())).append("\n");
                                     }
                                 }
                             }
@@ -2663,34 +2699,14 @@ public final class GroovyToYamlConverter {
         return result;
     }
 
-    // -- Named argument parsing ---------------------------------------------
+    // -- Named argument parsing (delegates to GroovyParsingUtils) -----------
 
     static Map<String, String> parseNamedArgs(String args) {
-        Map<String, String> result = new LinkedHashMap<>();
-        for (String part : splitTopLevel(args, ',')) {
-            String p = part.trim();
-            int colon = findFirstColon(p);
-            if (colon > 0) {
-                result.put(p.substring(0, colon).trim(), p.substring(colon + 1).trim());
-            }
-        }
-        return result;
+        return GroovyParsingUtils.parseNamedArgs(args);
     }
 
     static int findFirstColon(String s) {
-        int depth = 0;
-        boolean inSingle = false, inDouble = false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
-            if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
-            if (c == '\'') { inSingle = true; continue; }
-            if (c == '"') { inDouble = true; continue; }
-            if (c == '[' || c == '(') depth++;
-            else if (c == ']' || c == ')') depth--;
-            else if (c == ':' && depth == 0) return i;
-        }
-        return -1;
+        return GroovyParsingUtils.findFirstColon(s);
     }
 
     static void convertNamedArgs(String args, StringBuilder sb, int indent) {
@@ -2704,151 +2720,42 @@ public final class GroovyToYamlConverter {
                 sb.append(pad).append(e.getKey()).append(":\n");
                 convertNamedArgs(nested.group(2), sb, indent + 2);
             } else {
-                sb.append(pad).append(e.getKey()).append(": ").append(yamlValue(stripQuotes(val))).append("\n");
+                sb.append(pad).append(e.getKey()).append(": ").append(GroovyParsingUtils.yamlValuePreservingType(val)).append("\n");
             }
         }
     }
 
     /** Split on delimiter, respecting balanced brackets/parens/quotes (including triple-quotes). */
     static List<String> splitTopLevel(String s, char delim) {
-        List<String> result = new ArrayList<>();
-        int depth = 0;
-        boolean inSingle = false, inDouble = false;
-        int start = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (inSingle) { if (c == '\'' && (i == 0 || s.charAt(i - 1) != '\\')) inSingle = false; continue; }
-            if (inDouble) { if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) inDouble = false; continue; }
-            // Triple-single-quote region: must check BEFORE single-quote entry
-            if (c == '\'' && i + 2 < s.length() && s.charAt(i + 1) == '\'' && s.charAt(i + 2) == '\'') {
-                i += 3; // skip opening '''
-                while (i < s.length()) {
-                    if (i + 2 < s.length() && s.charAt(i) == '\'' && s.charAt(i + 1) == '\'' && s.charAt(i + 2) == '\'') {
-                        i += 2; // loop will do one more i++, arriving at i+3
-                        break;
-                    }
-                    i++;
-                }
-                continue;
-            }
-            if (c == '\'') { inSingle = true; continue; }
-            if (c == '"') { inDouble = true; continue; }
-            if (c == '[' || c == '(') depth++;
-            else if (c == ']' || c == ')') depth--;
-            else if (c == delim && depth == 0) {
-                result.add(s.substring(start, i));
-                start = i + 1;
-            }
-        }
-        if (start < s.length()) result.add(s.substring(start));
-        return result;
+        return GroovyParsingUtils.splitTopLevel(s, delim);
     }
 
-    // -- YAML value formatting ----------------------------------------------
+    // -- YAML value formatting (delegates to GroovyParsingUtils) -------------
 
     static String yamlValue(String s) {
-        if (s == null || s.isEmpty()) return "\"\"";
-        // Booleans and numbers pass through
-        if (s.equals("true") || s.equals("false")) return s;
-        if (s.matches("-?\\d+(\\.\\d+)?")) return s;
-        // Check if quoting needed
-        if (needsQuoting(s)) return yamlQuote(s);
-        return s;
+        return GroovyParsingUtils.yamlValue(s);
     }
 
     static boolean needsQuoting(String s) {
-        if (s.isEmpty()) return true;
-        // Control chars (newline, tab, carriage return) MUST be quoted so the YAML scalar
-        // does not span multiple lines or break parsing.
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\n' || c == '\r' || c == '\t') return true;
-        }
-        return s.contains(":") || s.contains("#") || s.contains("{") || s.contains("}")
-            || s.contains("[") || s.contains("]") || s.contains(",") || s.contains("&")
-            || s.contains("*") || s.contains("?") || s.contains("|") || s.contains("!")
-            || s.contains("'") || s.contains("\"") || s.contains("%") || s.contains("@")
-            || s.contains("`") || s.contains("\\") || s.startsWith(" ") || s.endsWith(" ")
-            || s.startsWith("-") || s.startsWith(">");
+        return GroovyParsingUtils.needsQuoting(s);
     }
 
     static String yamlQuote(String s) {
-        // Prefer double quotes. In a YAML double-quoted scalar, control chars MUST be encoded
-        // as escape sequences; literal newlines would terminate the scalar.
-        StringBuilder sb = new StringBuilder(s.length() + 2);
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '\\': sb.append("\\\\"); break;
-                case '"':  sb.append("\\\""); break;
-                case '\n': sb.append("\\n");  break;
-                case '\r': sb.append("\\r");  break;
-                case '\t': sb.append("\\t");  break;
-                default:   sb.append(c);
-            }
-        }
-        sb.append('"');
-        return sb.toString();
+        return GroovyParsingUtils.yamlQuote(s);
     }
 
-    /**
-     * Decodes the standard escape sequences that appear inside Groovy single- or double-quoted
-     * string literals: {@code \n}, {@code \r}, {@code \t}, {@code \'}, {@code \"}, {@code \\}.
-     * Unknown escapes are passed through verbatim. Triple-quoted strings are excluded by the
-     * caller (they preserve content as-is).
-     */
     static String decodeGroovyEscapes(String s) {
-        if (s == null || s.indexOf('\\') < 0) return s;
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\\' && i + 1 < s.length()) {
-                char next = s.charAt(i + 1);
-                switch (next) {
-                    case 'n':  sb.append('\n'); i++; continue;
-                    case 'r':  sb.append('\r'); i++; continue;
-                    case 't':  sb.append('\t'); i++; continue;
-                    case '\'': sb.append('\''); i++; continue;
-                    case '"':  sb.append('"');  i++; continue;
-                    case '\\': sb.append('\\'); i++; continue;
-                    default: sb.append(c); continue;
-                }
-            }
-            sb.append(c);
-        }
-        return sb.toString();
+        return GroovyParsingUtils.decodeGroovyEscapes(s);
     }
 
-    // -- String helpers -----------------------------------------------------
+    // -- String helpers (delegates to GroovyParsingUtils) --------------------
 
     static String stripQuotes(String s) {
-        if (s == null) return "";
-        s = s.trim();
-        if (s.length() >= 6) {
-            // Triple quotes (single or double): preserve content verbatim (no escape decoding).
-            // Tolerate trailing `.stripIndent()` builder call.
-            if (s.startsWith("'''") && (s.endsWith("'''") || s.endsWith("'''.stripIndent()"))) {
-                int end = s.lastIndexOf("'''");
-                return s.substring(3, end);
-            }
-            if (s.startsWith("\"\"\"") && (s.endsWith("\"\"\"") || s.endsWith("\"\"\".stripIndent()"))) {
-                int end = s.lastIndexOf("\"\"\"");
-                return s.substring(3, end);
-            }
-        }
-        if (s.length() >= 2) {
-            // Single- or double-quoted: decode standard Groovy escape sequences
-            if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith("\"") && s.endsWith("\"")))
-                return decodeGroovyEscapes(s.substring(1, s.length() - 1));
-        }
-        return s;
+        return GroovyParsingUtils.stripQuotes(s);
     }
 
     static String stripBrackets(String s) {
-        s = s.trim();
-        if (s.startsWith("[") && s.endsWith("]")) return s.substring(1, s.length() - 1);
-        return s;
+        return GroovyParsingUtils.stripBrackets(s);
     }
 
     // -- Compiled patterns --------------------------------------------------

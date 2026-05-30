@@ -6,8 +6,9 @@ import hudson.model.Action;
 import hudson.model.RootAction;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.validation.ValidationIssue;
 import io.jenkins.plugins.pipeline.yaml.validation.YamlValidator;
@@ -41,8 +42,9 @@ public class YamlToolsAction implements RootAction {
         try {
             YamlParser parser = new YamlParser();
             PipelineRoot root = parser.parse(yaml);
-            YamlToGroovyConverter generator = new YamlToGroovyConverter();
-            String groovy = generator.generate(root);
+            String groovy = root.getScripted() != null
+                    ? new ScriptedToGroovyConverter().generate(root)
+                    : new YamlToGroovyConverter().generate(root);
             return HttpResponses.plainText(groovy);
         } catch (YamlParseException e) {
             return jsonError(400, e.getMessage());
@@ -73,19 +75,19 @@ public class YamlToolsAction implements RootAction {
 
     public HttpResponse doSchema() {
         Jenkins.get().checkPermission(Jenkins.READ);
-        // Phase 8b: serve a registry-driven schema when the plugin is running on a live
-        // Jenkins controller. Falls back to the static permissive schema when the
-        // registry is empty (offline / SchemaStore copy).
-        //
-        // Stale-detection: refresh the registry transparently when the plugin set has
-        // changed since the last build, since `ExtensionList<StepDescriptor>` change
-        // events are NOT reliably propagated by Jenkins on dynamic plugin install
-        // (notably for plugins contributing steps via MetaStep + @Symbol adapters).
-        io.jenkins.plugins.pipeline.yaml.registry.StepRegistry registry =
-                io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.instance();
-        registry.refreshIfStale();
 
-        String schema = JsonSchemaGenerator.generate(registry);
+        String result;
+        try {
+            io.jenkins.plugins.pipeline.yaml.registry.StepRegistry registry =
+                    io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.instance();
+            registry.refreshIfStale();
+            result = JsonSchemaGenerator.generate(registry);
+        } catch (Exception e) {
+            // Harness or early-init: fall back to static schema
+            result = JsonSchemaGenerator.generate();
+        }
+        final String schema = result;
+
         String etag = "\"" + Integer.toHexString(schema.hashCode()) + "-" + schema.length() + "\"";
 
         return new HttpResponse() {

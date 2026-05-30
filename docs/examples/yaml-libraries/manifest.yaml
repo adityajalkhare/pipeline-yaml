@@ -1,0 +1,82 @@
+schemaVersion: 1
+name: platform-lib
+version: "2.0.0"
+description: Shared CI/CD building blocks for Java services.
+maintainers:
+  - devops@example.com
+  - platform-team@example.com
+
+exports:
+  steps:
+    - name: buildMaven
+      file: steps/build-maven.yaml
+      description: Run a Maven build with configurable goals and JDK.
+      inputs:
+        - name: goals
+          type: string
+          default: "clean verify"
+          description: Maven goals to execute.
+        - name: jdk
+          type: string
+          default: "17"
+          enum: ["11", "17", "21"]
+          description: JDK version to use.
+        - name: mavenOpts
+          type: string
+          required: false
+          default: "-Xmx512m"
+
+    - name: deployK8s
+      file: steps/deploy-k8s.yaml
+      description: Deploy to a Kubernetes cluster.
+      inputs:
+        - name: namespace
+          type: string
+          required: true
+        - name: image
+          type: string
+          required: true
+        - name: replicas
+          type: int
+          default: 2
+        - name: environment
+          type: string
+          enum: ["dev", "staging", "prod"]
+          required: true
+
+  stages:
+    - name: integrationTest
+      file: stages/integration-test.yaml
+      description: Run integration tests with optional Docker agent.
+      inputs:
+        - name: testSuite
+          type: string
+          default: "src/test/integration"
+        - name: agent
+          type: string
+          required: false
+          default: ""
+          description: Override agent label (empty = inherit from pipeline).
+
+  scripts:
+    - name: parseVersion
+      file: scripts/parse-version.yaml
+      description: Extract the project version from pom.xml.
+      returns: string
+      inputs:
+        - name: pomFile
+          type: string
+          default: "pom.xml"
+
+  pipelines:
+    - name: javaService
+      file: pipelines/java-service.yaml
+      description: Standard Java microservice CI pipeline.
+      inputs:
+        - name: serviceName
+          type: string
+          required: true
+        - name: deployEnv
+          type: string
+          default: "dev"
+          enum: ["dev", "staging", "prod"]

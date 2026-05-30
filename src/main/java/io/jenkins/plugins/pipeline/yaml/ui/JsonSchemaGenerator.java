@@ -210,27 +210,11 @@ public class JsonSchemaGenerator {
   "title": "Jenkinsfile.yaml",
   "description": "Jenkins YAML Pipeline definition (pipeline-yaml plugin). Step shapes are populated from the live StepRegistry when served by a running Jenkins controller.",
   "type": "object",
-  "required": ["schemaVersion", "pipeline"],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": {
-      "type": "integer",
-      "description": "Schema version. Currently must be 1.",
-      "enum": [1]
-    },
-    "extends": {
-      "type": "object",
-      "description": "Extend a pipeline template (Step 19).",
-      "required": ["template"],
-      "additionalProperties": false,
-      "properties": {
-        "template": { "type": "string", "description": "Relative path to the template YAML file." },
-        "inputs": { "type": "object", "description": "Input values to pass to the template.", "additionalProperties": true }
-      }
-    },
     "libraries": {
       "type": "array",
-      "description": "Shared libraries to import via @Library annotation.",
+      "description": "Standard Jenkins shared libraries. Emits @Library annotations. For YAML-native libraries, use yamlLibraries: instead.",
       "items": {
         "type": "object",
         "properties": {
@@ -295,9 +279,41 @@ public class JsonSchemaGenerator {
       "description": "Generates properties([...]) before pipeline {}. Cannot be combined with pipeline.parameters.",
       "items": { "type": "object", "additionalProperties": true }
     },
-    "pipeline": { "$ref": "#/definitions/pipeline" }
+    "pipeline": { "$ref": "#/definitions/pipeline" },
+    "scripted": { "$ref": "#/definitions/scripted" }
   },
   "definitions": {
+    "scripted": {
+      "type": "object",
+      "required": ["stages"],
+      "additionalProperties": false,
+      "description": "Scripted pipeline. Generates node('label') { try { stages } catch(err) { failure } finally { always } }",
+      "properties": {
+        "agent":  { "oneOf": [{ "type": "string" }, { "type": "object" }] },
+        "stages": { "type": "array", "items": { "$ref": "#/definitions/scriptedStage" }, "minItems": 1 },
+        "post":   { "$ref": "#/definitions/post" }
+      }
+    },
+    "scriptedStage": {
+      "type": "object",
+      "required": ["stage"],
+      "additionalProperties": false,
+      "properties": {
+        "stage":    { "type": "string" },
+        "agent":    { "oneOf": [{ "type": "string" }, { "type": "object" }] },
+        "when":     {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "expression": { "type": "string" } }
+        },
+        "steps":    { "$ref": "#/definitions/steps" },
+        "parallel": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/definitions/steps" },
+          "description": "Parallel branches. Each key is the branch name, value is a list of steps."
+        }
+      }
+    },
     "pipeline": {
       "type": "object",
       "required": ["agent", "stages"],

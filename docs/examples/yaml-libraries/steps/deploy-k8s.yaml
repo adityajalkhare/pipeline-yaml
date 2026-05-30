@@ -1,0 +1,12 @@
+steps:
+  - sh: |
+      kubectl set image deployment/${{ inputs.namespace }}-app \
+        app=${{ inputs.image }} \
+        --namespace=${{ inputs.namespace }}
+      kubectl scale deployment/${{ inputs.namespace }}-app \
+        --replicas=${{ inputs.replicas }} \
+        --namespace=${{ inputs.namespace }}
+      kubectl rollout status deployment/${{ inputs.namespace }}-app \
+        --namespace=${{ inputs.namespace }} \
+        --timeout=300s
+  - echo: "Deployed ${{ inputs.image }} to ${{ inputs.namespace }} (${{ inputs.environment }})"

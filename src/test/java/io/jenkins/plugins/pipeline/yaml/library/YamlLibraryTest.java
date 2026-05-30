@@ -2,7 +2,7 @@ package io.jenkins.plugins.pipeline.yaml.library;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;

@@ -1,4 +1,4 @@
-package io.jenkins.plugins.pipeline.yaml.converter;
+package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -104,11 +104,10 @@ final class ConverterModelMapper {
      *
      * @param def parsed pipeline definition; may be {@code null}
      * @return populated {@code PipelineRoot} (never {@code null}); when {@code def}
-     *         is {@code null} the result has only {@code schemaVersion: 1} set.
+     *         is {@code null} the result is empty.
      */
     static PipelineRoot toPipelineRoot(ModelASTPipelineDef def) {
         PipelineRoot root = new PipelineRoot();
-        root.setSchemaVersion(1);
         if (def == null) return root;
 
         Pipeline pipeline = new Pipeline();

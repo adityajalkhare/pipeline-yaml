@@ -10,7 +10,7 @@ const JENKINS_URL = 'http://localhost:8080/jenkins';
 async function createPipelineJob(page: Page, jobName: string) {
   await page.goto(`${JENKINS_URL}/view/all/newJob`);
   await page.locator('#name').fill(jobName);
-  await page.locator('li.org_jenkinsci_plugins_workflow_job_WorkflowJob').click();
+  await page.locator('label:has(input[name="mode"][value="org.jenkinsci.plugins.workflow.job.WorkflowJob"])').click();
   await page.locator('#ok-button').click();
   await page.waitForURL(/\/configure$|\/config$/);
 }
@@ -19,7 +19,7 @@ async function createPipelineJob(page: Page, jobName: string) {
 async function createMultiBranchJob(page: Page, jobName: string) {
   await page.goto(`${JENKINS_URL}/view/all/newJob`);
   await page.locator('#name').fill(jobName);
-  await page.locator('li.org_jenkinsci_plugins_workflow_multibranch_WorkflowMultiBranchProject').click();
+  await page.locator('label:has(input[name="mode"][value="org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject"])').click();
   await page.locator('#ok-button').click();
   await page.waitForURL(/\/configure$|\/config$/);
 }
@@ -28,7 +28,7 @@ async function createMultiBranchJob(page: Page, jobName: string) {
 async function createOrgFolder(page: Page, jobName: string) {
   await page.goto(`${JENKINS_URL}/view/all/newJob`);
   await page.locator('#name').fill(jobName);
-  await page.locator('li.jenkins_branch_OrganizationFolder').click();
+  await page.locator('label:has(input[name="mode"][value="jenkins.branch.OrganizationFolder"])').click();
   await page.locator('#ok-button').click();
   await page.waitForURL(/\/configure$|\/config$/);
 }
@@ -100,16 +100,33 @@ async function deleteJob(page: Page, jobName: string) {
   } catch { /* job may not exist */ }
 }
 
+/** Set the YAML CodeMirror editor value (also syncs to the hidden textarea). */
+async function fillYamlCodeMirror(page: Page, yaml: string) {
+  await page.evaluate((text) => {
+    const el = document.querySelector('.CodeMirror') as any;
+    if (el?.CodeMirror) {
+      el.CodeMirror.setValue(text);
+      el.CodeMirror.save();
+    }
+  }, yaml);
+}
+
+/** Get the current value from the YAML CodeMirror editor. */
+async function getYamlCodeMirrorValue(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.querySelector('.CodeMirror') as any;
+    return el?.CodeMirror ? el.CodeMirror.getValue() : '';
+  });
+}
+
 /** Fill the inline YAML textarea and save the config. */
 async function fillYamlAndSave(page: Page, yaml: string) {
-  const textarea = page.locator('textarea[name="_.yaml"]');
-  await textarea.fill(yaml);
+  await fillYamlCodeMirror(page, yaml);
   await page.locator('button[name="Submit"]').click();
   await page.waitForURL(/\/job\//);
 }
 
 const SAMPLE_YAML = [
-  'schemaVersion: 1',
   'pipeline:',
   '  agent:',
   '    label: built-in',
@@ -132,8 +149,8 @@ test.describe('Pipeline Job - Inline YAML', () => {
     await createPipelineJob(page, JOB);
     await selectYamlDefinition(page);
 
-    // Fill YAML to confirm textarea is functional
-    await page.locator('textarea[name="_.yaml"]').fill(SAMPLE_YAML);
+    // Fill YAML to confirm editor is functional
+    await fillYamlCodeMirror(page, SAMPLE_YAML);
 
     const inlineRadio = page.locator('input[type="radio"][name="source"][value="inline"]');
     const scmRadio    = page.locator('input[type="radio"][name="source"][value="scm"]');
@@ -148,26 +165,24 @@ test.describe('Pipeline Job - Inline YAML', () => {
     await createPipelineJob(page, JOB);
     await selectYamlDefinition(page);
 
-    const textarea = page.locator('textarea[name="_.yaml"]');
-    await expect(textarea).toBeVisible();
-    await textarea.fill(SAMPLE_YAML);
-    await expect(textarea).toHaveValue(/schemaVersion: 1/);
-    await expect(textarea).toHaveValue(/hello world/);
+    const cmEditor = page.locator('.CodeMirror');
+    await expect(cmEditor).toBeVisible();
+    await fillYamlCodeMirror(page, SAMPLE_YAML);
+    const val = await getYamlCodeMirrorValue(page);
+    expect(val).toContain('pipeline:');
+    expect(val).toContain('hello world');
   });
 
-  test('Tab key inserts spaces in YAML textarea', async ({ page }) => {
+  test('YAML editor is configured with correct CodeMirror options', async ({ page }) => {
     await createPipelineJob(page, JOB);
     await selectYamlDefinition(page);
 
+    // Verify the textarea declares the expected CodeMirror config attributes
     const textarea = page.locator('textarea[name="_.yaml"]');
-    await textarea.fill(SAMPLE_YAML);
-    // Move to end, press Enter for a new line, then Tab
-    await textarea.click();
-    await textarea.press('End');
-    await textarea.fill('');
-    await textarea.press('Tab');
-    // CodeMirror inserts 2 spaces on Tab (tabSize: 2, indentWithTabs: false)
-    await expect(textarea).toHaveValue('  ');
+    await expect(textarea).toHaveAttribute('codemirror-mode', 'yaml');
+    const cmConfig = await textarea.getAttribute('codemirror-config');
+    expect(cmConfig).toContain('"tabSize": 2');
+    expect(cmConfig).toContain('"indentUnit": 2');
   });
 
   test('save and re-open preserves YAML content', async ({ page }) => {
@@ -178,7 +193,8 @@ test.describe('Pipeline Job - Inline YAML', () => {
     await page.goto(`${JENKINS_URL}/job/${JOB}/configure`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('textarea[name="_.yaml"]')).toHaveValue(/hello world/);
+    const val = await getYamlCodeMirrorValue(page);
+    expect(val).toContain('hello world');
   });
 
   test('save inline config returns no HTTP error', async ({ page }) => {
@@ -206,13 +222,13 @@ test.describe('Pipeline Job - From SCM', () => {
     await selectYamlDefinition(page);
 
     // Fill YAML first to confirm it's there, then switch to SCM
-    const textarea = page.locator('textarea[name="_.yaml"]');
-    await textarea.fill(SAMPLE_YAML);
-    await expect(textarea).toHaveValue(/hello world/);
+    await fillYamlCodeMirror(page, SAMPLE_YAML);
+    const val = await getYamlCodeMirrorValue(page);
+    expect(val).toContain('hello world');
 
     await clickScmRadio(page);
 
-    await expect(textarea).toBeHidden();
+    await expect(page.locator('.CodeMirror')).toBeHidden();
     await expect(page.locator('input[name="_.scriptPath"]')).toBeVisible();
   });
 
@@ -240,7 +256,7 @@ test.describe('Pipeline Job - From SCM', () => {
     await selectYamlDefinition(page);
 
     // Fill inline YAML first, then switch to SCM and save
-    await page.locator('textarea[name="_.yaml"]').fill(SAMPLE_YAML);
+    await fillYamlCodeMirror(page, SAMPLE_YAML);
     await clickScmRadio(page);
 
     await page.locator('button[name="Submit"]').click();
@@ -254,7 +270,7 @@ test.describe('Pipeline Job - From SCM', () => {
     await selectYamlDefinition(page);
 
     // Fill inline YAML, switch to SCM, then save
-    await page.locator('textarea[name="_.yaml"]').fill(SAMPLE_YAML);
+    await fillYamlCodeMirror(page, SAMPLE_YAML);
     await clickScmRadio(page);
     await page.locator('button[name="Submit"]').click();
     await page.waitForURL(/\/job\//);
@@ -399,9 +415,13 @@ test.describe('Pipeline Build & Replay', () => {
     await page.goto(`${JENKINS_URL}/job/${JOB}/1/yaml-replay`);
     await page.waitForLoadState('networkidle');
 
-    const textarea = page.locator('textarea[name="yaml"]');
-    await expect(textarea).toBeVisible();
-    await expect(textarea).toHaveValue(/hello world/);
+    const cmEditor = page.locator('.CodeMirror');
+    await expect(cmEditor).toBeVisible();
+    const val = await page.evaluate(() => {
+      const el = document.querySelector('.CodeMirror') as any;
+      return el?.CodeMirror ? el.CodeMirror.getValue() : '';
+    });
+    expect(val).toContain('hello world');
   });
 
   test('Replay YAML icon matches standard Replay icon', async ({ page }) => {

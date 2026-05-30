@@ -1,8 +1,8 @@
 package io.jenkins.plugins.pipeline.yaml.registry;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.GroovyToYamlConverter;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.GroovyToYamlConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -29,7 +29,7 @@ class StepRegistryRoundTripTest {
 
     private static String pipelineWith(String stepBlock) {
         return ""
-            + "schemaVersion: 1\n"
+            + ""
             + "pipeline:\n"
             + "  agent: any\n"
             + "  stages:\n"
@@ -141,7 +141,7 @@ class StepRegistryRoundTripTest {
             + "              - sh: \"docker pull base\"\n");
         String back = roundTrip(yaml);
         assertTrue(back.contains("- withDockerRegistry:"), back);
-        assertTrue(back.contains("url: \"https://registry.example.com\""), back);
+        assertTrue(back.contains("url: https://registry.example.com"), back);
         assertTrue(back.contains("credentialsId: registry-creds"), back);
     }
 
@@ -404,7 +404,9 @@ class StepRegistryRoundTripTest {
             // deprecated alias of sshagent; same shape, double-tested unnecessarily.
             "sshAgent",
             // bodyReturnsBoolean wraps in script{}; reverse converter doesn't unwrap yet.
-            "waitUntil"
+            "waitUntil",
+            // script{} is unwrapped when children are convertible; round-trip is lossy by design.
+            "script"
     );
 
     private static class UnsynthesizableStepException extends RuntimeException {

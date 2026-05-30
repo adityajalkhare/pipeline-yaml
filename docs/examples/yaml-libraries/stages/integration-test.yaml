@@ -1,0 +1,10 @@
+stage: "Integration Tests"
+${{ if inputs.agent }}
+agent:
+  label: ${{ inputs.agent }}
+${{ end }}
+steps:
+  - sh: "mvn verify -pl ${{ inputs.testSuite }} -Pintegration"
+  - junit:
+      testResults: "**/surefire-reports/*.xml"
+      allowEmptyResults: true

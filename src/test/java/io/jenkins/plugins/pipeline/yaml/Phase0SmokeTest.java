@@ -2,7 +2,7 @@ package io.jenkins.plugins.pipeline.yaml;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.model.Pipeline;
 import io.jenkins.plugins.pipeline.yaml.model.Stage;
@@ -41,7 +41,6 @@ class Phase0SmokeTest {
     @Test
     void minimalPipeline_parsesSuccessfully() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -51,7 +50,6 @@ class Phase0SmokeTest {
             """;
         PipelineRoot root = parser.parse(yaml);
         assertNotNull(root);
-        assertEquals(1, root.getSchemaVersion());
         assertNotNull(root.getPipeline());
         assertEquals(1, root.getPipeline().getStages().size());
         assertEquals("Build", root.getPipeline().getStages().get(0).getName());
@@ -104,7 +102,6 @@ class Phase0SmokeTest {
     @Test
     void parameters_allTypes_parseCorrectly() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               parameters:
@@ -143,7 +140,6 @@ class Phase0SmokeTest {
     @Test
     void steps_shScalar_parsesCorrectly() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -162,7 +158,6 @@ class Phase0SmokeTest {
     @Test
     void steps_shObjectForm_parsesCorrectly() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -219,7 +214,6 @@ class Phase0SmokeTest {
     @Test
     void steps_stashAndUnstash_parseCorrectly() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -261,7 +255,6 @@ class Phase0SmokeTest {
     @Test
     void when_branch_parsesCorrectly() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -278,7 +271,6 @@ class Phase0SmokeTest {
     @Test
     void post_parsesAllConditions() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -309,7 +301,7 @@ class Phase0SmokeTest {
     // -----------------------------------------------------------------------
 
     @Test
-    void missingSchemaVersion_throwsWithClearMessage() {
+    void missingSchemaVersion_parsesSuccessfully() throws Exception {
         String yaml = """
             pipeline:
               agent: any
@@ -318,9 +310,8 @@ class Phase0SmokeTest {
                   steps:
                     - sh: dummy
             """;
-        YamlParseException ex = assertThrows(YamlParseException.class, () -> parser.parse(yaml));
-        assertTrue(ex.getMessage().contains("schemaVersion is required"),
-            "Expected clear error about schemaVersion, got: " + ex.getMessage());
+        PipelineRoot root = parser.parse(yaml);
+        assertNotNull(root, "YAML without schemaVersion should parse successfully");
     }
 
     @Test
@@ -467,7 +458,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_stashUnstash() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -518,7 +508,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_whenBranch() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -537,7 +526,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_parameters() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               parameters:
@@ -565,7 +553,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_post() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:
@@ -590,7 +577,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_environment() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               environment:
@@ -611,7 +597,6 @@ class Phase0SmokeTest {
     @Test
     void generateGroovy_credentialsInEnvironment() throws Exception {
         String yaml = """
-            schemaVersion: 1
             pipeline:
               agent: any
               environment:
@@ -655,7 +640,7 @@ class Phase0SmokeTest {
     @Test
     void aliasBomb_isRejected() {
         // Construct a YAML alias bomb: one anchor with many nested aliases
-        StringBuilder sb = new StringBuilder("schemaVersion: 1\n");
+        StringBuilder sb = new StringBuilder("");
         sb.append("pipeline:\n  agent: any\n  stages: []\n");
         // Add 100 level-nested anchors - exceeds our limit of 50
         sb.append("bomb:\n");
@@ -708,7 +693,6 @@ class Phase0SmokeTest {
     private String minimalWith(String agentBlock) {
         // Replace the agent: line and everything after it as the first field
         return """
-            schemaVersion: 1
             pipeline:
             """ +
             "  " + agentBlock.strip().replace("\n", "\n  ") +
@@ -721,7 +705,6 @@ class Phase0SmokeTest {
     private String stageWithStep(String stepYaml) {
         String indented = "        " + stepYaml.strip().replace("\n", "\n          ");
         return """
-            schemaVersion: 1
             pipeline:
               agent: any
               stages:

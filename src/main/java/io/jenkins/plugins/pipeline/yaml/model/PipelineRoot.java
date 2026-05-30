@@ -17,7 +17,6 @@ import java.util.Map;
  * Top-level model for a declarative pipeline YAML file.
  *
  * <pre>
- * schemaVersion: 1
  * # Step 13 - properties([...]) preamble before pipeline {}
  * properties:
  *   - buildDiscarder:
@@ -41,14 +40,22 @@ import java.util.Map;
  *   stages: [...]
  * </pre>
  */
-@JsonIgnoreProperties({"resources", "yamlLibraries", "use"})
+@JsonIgnoreProperties({"resources", "yamlLibraries", "use", "schemaVersion"})
 public class PipelineRoot {
-
-    @JsonProperty("schemaVersion")
-    private Integer schemaVersion;
 
     @JsonProperty("pipeline")
     private Pipeline pipeline;
+
+    @JsonProperty("scripted")
+    private ScriptedPipeline scripted;
+
+    /**
+     * Raw Groovy code snippets emitted before the node() block.
+     * Used for helper function definitions, @Library annotations, etc.
+     */
+    @JsonProperty("preamble")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    private List<String> preamble;
 
     /**
      * Generates a {@code properties([...])} call before {@code pipeline {}}.
@@ -77,20 +84,20 @@ public class PipelineRoot {
     @JsonSetter(nulls = Nulls.AS_EMPTY)
     private List<Map<String, Object>> commands;
 
-    public Integer getSchemaVersion() {
-        return schemaVersion;
-    }
-
-    public void setSchemaVersion(Integer schemaVersion) {
-        this.schemaVersion = schemaVersion;
-    }
-
     public Pipeline getPipeline() {
         return pipeline;
     }
 
     public void setPipeline(Pipeline pipeline) {
         this.pipeline = pipeline;
+    }
+
+    public ScriptedPipeline getScripted() {
+        return scripted;
+    }
+
+    public void setScripted(ScriptedPipeline scripted) {
+        this.scripted = scripted;
     }
 
     public List<Map<String, Object>> getPropertiesPreamble() {
@@ -115,6 +122,14 @@ public class PipelineRoot {
 
     public void setCommands(List<Map<String, Object>> commands) {
         this.commands = commands;
+    }
+
+    public List<String> getPreamble() {
+        return preamble;
+    }
+
+    public void setPreamble(List<String> preamble) {
+        this.preamble = preamble;
     }
 }
 

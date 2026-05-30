@@ -1,0 +1,10 @@
+scripted:
+  stages:
+    - stage: Integration Tests
+      parallel:
+        unit:
+          - sh: "mvn test -Dtest='*Unit*'"
+        integration:
+          - sh: "mvn test -Dtest='*Integration*'"
+        e2e:
+          - sh: "mvn test -Dtest='*E2E*'"

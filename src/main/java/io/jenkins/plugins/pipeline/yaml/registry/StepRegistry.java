@@ -348,7 +348,8 @@ public final class StepRegistry {
     public boolean refreshIfStale() {
         ensureInitialized();
         long current = computePluginFingerprint();
-        if (current >= 0 && current != lastFingerprint) {
+        if (current < 0) return false;
+        if (current != lastFingerprint) {
             refresh();
             return true;
         }

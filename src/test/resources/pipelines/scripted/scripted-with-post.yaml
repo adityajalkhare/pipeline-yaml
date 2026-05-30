@@ -1,0 +1,16 @@
+scripted:
+  agent: "linux"
+  stages:
+    - stage: Build
+      steps:
+        - sh: "mvn package"
+    - stage: Test
+      steps:
+        - sh: "mvn verify"
+  post:
+    always:
+      - sh: "echo pipeline complete"
+    failure:
+      - sh: "echo build failed"
+    success:
+      - sh: "echo build succeeded"

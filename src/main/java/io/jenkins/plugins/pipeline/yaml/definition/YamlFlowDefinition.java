@@ -20,7 +20,7 @@ import org.jenkinsci.plugins.workflow.flow.FlowExecution;
 import org.jenkinsci.plugins.workflow.flow.FlowExecutionOwner;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.steps.scm.GenericSCMStep;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -163,13 +163,16 @@ public class YamlFlowDefinition extends FlowDefinition {
         // Generate Groovy
         String groovy;
         try {
-            groovy = new YamlToGroovyConverter().generate(root);
+            if (root.getScripted() != null) {
+                groovy = new io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedToGroovyConverter().generate(root);
+            } else {
+                groovy = new YamlToGroovyConverter().generate(root);
+            }
         } catch (Exception e) {
             throw failWithReplay(handle, yamlContent, "Groovy generation error", e, log);
         }
 
-        log.getLogger().println(LOG_PREFIX + "Generated Groovy from YAML (schemaVersion: "
-                + root.getSchemaVersion() + ")");
+        log.getLogger().println(LOG_PREFIX + "Generated Groovy from YAML");
 
         // Attach YAML replay action
         attachReplayAction(handle, yamlContent, null, log);

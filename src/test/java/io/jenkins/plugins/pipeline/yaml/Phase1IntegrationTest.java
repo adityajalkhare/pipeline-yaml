@@ -1,7 +1,7 @@
 package io.jenkins.plugins.pipeline.yaml;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.library.RemoteTemplateLoader;
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParseException;
@@ -41,32 +41,32 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void agentDocker_basic() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent:\n    docker:\n      image: maven:3.8\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent:\n    docker:\n      image: maven:3.8\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("agent {"));
         assertTrue(g, g.contains("docker"));
         assertTrue(g, g.contains("maven:3.8"));
     }
 
     @Test public void agentDocker_withArgs() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent:\n    docker:\n      image: node:18\n      args: '-v /tmp:/tmp'\n      registryUrl: 'https://registry.example.com'\n      registryCredentialsId: docker-creds\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent:\n    docker:\n      image: node:18\n      args: '-v /tmp:/tmp'\n      registryUrl: 'https://registry.example.com'\n      registryCredentialsId: docker-creds\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("node:18"));
         assertTrue(g, g.contains("args"));
     }
 
     @Test public void agentDockerfile() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent:\n    dockerfile:\n      filename: Dockerfile.ci\n      dir: docker/\n      label: linux\n      additionalBuildArgs: '--build-arg VERSION=1.0'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent:\n    dockerfile:\n      filename: Dockerfile.ci\n      dir: docker/\n      label: linux\n      additionalBuildArgs: '--build-arg VERSION=1.0'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("dockerfile"));
         assertTrue(g, g.contains("Dockerfile.ci"));
     }
 
     @Test public void agentNode_withCustomWorkspace() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent:\n    node:\n      label: linux\n      customWorkspace: /opt/build\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent:\n    node:\n      label: linux\n      customWorkspace: /opt/build\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("node"));
         assertTrue(g, g.contains("label 'linux'") || g.contains("label: 'linux'"));
     }
 
     @Test public void agentKubernetes_full() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent:\n    kubernetes:\n      yaml: |\n        apiVersion: v1\n        kind: Pod\n      defaultContainer: jnlp\n      inheritFrom: base-agent\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent:\n    kubernetes:\n      yaml: |\n        apiVersion: v1\n        kind: Pod\n      defaultContainer: jnlp\n      inheritFrom: base-agent\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("kubernetes"));
         assertTrue(g, g.contains("defaultContainer") || g.contains("jnlp"));
     }
@@ -76,78 +76,78 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void when_branch_withComparator() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        branch: 'release/*'\n      steps:\n        - echo: deploying\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        branch: 'release/*'\n      steps:\n        - echo: deploying\n");
         assertTrue(g, g.contains("when"));
         assertTrue(g, g.contains("branch"));
     }
 
     @Test public void when_expression() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        expression: \"env.BRANCH_NAME == 'main'\"\n      steps:\n        - echo: deploying\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        expression: \"env.BRANCH_NAME == 'main'\"\n      steps:\n        - echo: deploying\n");
         assertTrue(g, g.contains("expression"));
     }
 
     @Test public void when_tag() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        tag: 'v*'\n      steps:\n        - echo: release\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        tag: 'v*'\n      steps:\n        - echo: release\n");
         assertTrue(g, g.contains("tag"));
     }
 
     @Test public void when_buildingTag() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        buildingTag: true\n      steps:\n        - echo: tagged\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        buildingTag: true\n      steps:\n        - echo: tagged\n");
         assertTrue(g, g.contains("buildingTag"));
     }
 
     @Test public void when_environment() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        environment:\n          name: DEPLOY\n          value: 'true'\n      steps:\n        - echo: deploying\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        environment:\n          name: DEPLOY\n          value: 'true'\n      steps:\n        - echo: deploying\n");
         assertTrue(g, g.contains("environment"));
     }
 
     @Test public void when_changelog() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changelog: '.*\\\\[ci skip\\\\].*'\n      steps:\n        - echo: skipping\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changelog: '.*\\\\[ci skip\\\\].*'\n      steps:\n        - echo: skipping\n");
         assertTrue(g, g.contains("changelog"));
     }
 
     @Test public void when_changeset() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changeset: 'src/**'\n      steps:\n        - echo: building\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changeset: 'src/**'\n      steps:\n        - echo: building\n");
         assertTrue(g, g.contains("changeset"));
     }
 
     @Test public void when_not() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        not:\n          branch: main\n      steps:\n        - echo: not main\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        not:\n          branch: main\n      steps:\n        - echo: not main\n");
         assertTrue(g, g.contains("not"));
     }
 
     @Test public void when_allOf() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        allOf:\n          - branch: main\n          - environment:\n              name: DEPLOY\n              value: 'true'\n      steps:\n        - echo: deploy main\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        allOf:\n          - branch: main\n          - environment:\n              name: DEPLOY\n              value: 'true'\n      steps:\n        - echo: deploy main\n");
         assertTrue(g, g.contains("allOf"));
     }
 
     @Test public void when_anyOf() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        anyOf:\n          - branch: main\n          - branch: develop\n      steps:\n        - echo: important branch\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        anyOf:\n          - branch: main\n          - branch: develop\n      steps:\n        - echo: important branch\n");
         assertTrue(g, g.contains("anyOf"));
     }
 
     @Test public void when_triggeredBy() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        triggeredBy: 'SCMTrigger'\n      steps:\n        - echo: scm triggered\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        triggeredBy: 'SCMTrigger'\n      steps:\n        - echo: scm triggered\n");
         assertTrue(g, g.contains("triggeredBy"));
     }
 
     @Test public void when_equals() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        equals:\n          expected: 'SUCCESS'\n          actual: \"${currentBuild.result}\"\n      steps:\n        - echo: success\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        equals:\n          expected: 'SUCCESS'\n          actual: \"${currentBuild.result}\"\n      steps:\n        - echo: success\n");
         assertTrue(g, g.contains("equals"));
     }
 
     @Test public void when_changeRequest() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changeRequest: main\n      steps:\n        - echo: PR to main\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        changeRequest: main\n      steps:\n        - echo: PR to main\n");
         assertTrue(g, g.contains("changeRequest"));
     }
 
     @Test public void when_beforeAgent() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        beforeAgent: true\n        branch: main\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        beforeAgent: true\n        branch: main\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("beforeAgent true"));
     }
 
     @Test public void when_beforeInput() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        beforeInput: true\n        branch: main\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      when:\n        beforeInput: true\n        branch: main\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("beforeInput true"));
     }
 
@@ -156,7 +156,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void post_allConditions() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n  post:\n    always:\n      - echo: always\n    success:\n      - echo: success\n    failure:\n      - echo: failure\n    unstable:\n      - echo: unstable\n    changed:\n      - echo: changed\n    fixed:\n      - echo: fixed\n    regression:\n      - echo: regression\n    aborted:\n      - echo: aborted\n    cleanup:\n      - echo: cleanup\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n  post:\n    always:\n      - echo: always\n    success:\n      - echo: success\n    failure:\n      - echo: failure\n    unstable:\n      - echo: unstable\n    changed:\n      - echo: changed\n    fixed:\n      - echo: fixed\n    regression:\n      - echo: regression\n    aborted:\n      - echo: aborted\n    cleanup:\n      - echo: cleanup\n");
         assertTrue(g, g.contains("post {"));
         assertTrue(g, g.contains("always {"));
         assertTrue(g, g.contains("success {"));
@@ -169,28 +169,28 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void options_timeout() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - timeout:\n        time: 1\n        unit: HOURS\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  options:\n    - timeout:\n        time: 1\n        unit: HOURS\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("options {"));
         assertTrue(g, g.contains("timeout("));
     }
 
     @Test public void options_skipDefaultCheckout() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - skipDefaultCheckout: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  options:\n    - skipDefaultCheckout: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("skipDefaultCheckout"));
     }
 
     @Test public void options_timestamps() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - timestamps: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  options:\n    - timestamps: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("timestamps"));
     }
 
     @Test public void options_retry() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - retry: 3\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  options:\n    - retry: 3\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("retry(3)"));
     }
 
     @Test public void options_disableConcurrentBuilds() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    - disableConcurrentBuilds: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  options:\n    - disableConcurrentBuilds: true\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("disableConcurrentBuilds"));
     }
 
@@ -199,7 +199,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void parameters_allTypes() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  parameters:\n    - string:\n        name: NAME\n        defaultValue: World\n        description: Name to greet\n    - booleanParam:\n        name: DEBUG\n        defaultValue: false\n    - choice:\n        name: ENV\n        choices:\n          - dev\n          - staging\n          - prod\n    - text:\n        name: CONFIG\n        defaultValue: '{}'\n    - password:\n        name: SECRET\n        defaultValue: s3cret\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  parameters:\n    - string:\n        name: NAME\n        defaultValue: World\n        description: Name to greet\n    - booleanParam:\n        name: DEBUG\n        defaultValue: false\n    - choice:\n        name: ENV\n        choices:\n          - dev\n          - staging\n          - prod\n    - text:\n        name: CONFIG\n        defaultValue: '{}'\n    - password:\n        name: SECRET\n        defaultValue: s3cret\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("parameters {"));
         assertTrue(g, g.contains("string("));
         assertTrue(g, g.contains("booleanParam("));
@@ -213,13 +213,13 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void triggers_cron() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - cron: 'H/15 * * * *'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  triggers:\n    - cron: 'H/15 * * * *'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("triggers {"));
         assertTrue(g, g.contains("cron("));
     }
 
     @Test public void triggers_pollSCM() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  triggers:\n    - pollSCM: 'H * * * *'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  triggers:\n    - pollSCM: 'H * * * *'\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("pollSCM("));
     }
 
@@ -228,14 +228,14 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void matrix_basic() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Matrix Build\n      matrix:\n        axes:\n          - axis:\n              name: PLATFORM\n              values:\n                - linux\n                - windows\n          - axis:\n              name: JDK\n              values:\n                - '11'\n                - '17'\n        stages:\n          - stage: Build\n            steps:\n              - echo: \"${PLATFORM} ${JDK}\"\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: Matrix Build\n      matrix:\n        axes:\n          - axis:\n              name: PLATFORM\n              values:\n                - linux\n                - windows\n          - axis:\n              name: JDK\n              values:\n                - '11'\n                - '17'\n        stages:\n          - stage: Build\n            steps:\n              - echo: \"${PLATFORM} ${JDK}\"\n");
         assertTrue(g, g.contains("matrix {"));
         assertTrue(g, g.contains("axes {"));
         assertTrue(g, g.contains("axis {"));
     }
 
     @Test public void matrix_withExcludes() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Matrix\n      matrix:\n        axes:\n          - axis:\n              name: OS\n              values:\n                - linux\n                - windows\n          - axis:\n              name: JDK\n              values:\n                - '11'\n                - '17'\n        excludes:\n          - exclude:\n              - axis:\n                  name: OS\n                  values:\n                    - windows\n              - axis:\n                  name: JDK\n                  values:\n                    - '17'\n        stages:\n          - stage: Build\n            steps:\n              - echo: building\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: Matrix\n      matrix:\n        axes:\n          - axis:\n              name: OS\n              values:\n                - linux\n                - windows\n          - axis:\n              name: JDK\n              values:\n                - '11'\n                - '17'\n        excludes:\n          - exclude:\n              - axis:\n                  name: OS\n                  values:\n                    - windows\n              - axis:\n                  name: JDK\n                  values:\n                    - '17'\n        stages:\n          - stage: Build\n            steps:\n              - echo: building\n");
         assertTrue(g, g.contains("exclude"));
     }
 
@@ -244,7 +244,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void environment_withCredentials() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  environment:\n    CC: gcc\n    DOCKER_CREDS:\n      credentials: docker-hub-creds\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  environment:\n    CC: gcc\n    DOCKER_CREDS:\n      credentials: docker-hub-creds\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("environment {"));
         assertTrue(g, g.contains("CC = 'gcc'"));
         assertTrue(g, g.contains("credentials("));
@@ -255,7 +255,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void input_basic() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      input:\n        message: \"Deploy to production?\"\n        ok: \"Deploy\"\n        submitter: admin\n      steps:\n        - echo: deploying\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: Deploy\n      input:\n        message: \"Deploy to production?\"\n        ok: \"Deploy\"\n        submitter: admin\n      steps:\n        - echo: deploying\n");
         assertTrue(g, g.contains("input {"));
         assertTrue(g, g.contains("message"));
     }
@@ -265,7 +265,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void tools_mavenAndJDK() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  tools:\n    - maven: M3\n    - jdk: JDK17\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  tools:\n    - maven: M3\n    - jdk: JDK17\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("tools {"));
         assertTrue(g, g.contains("maven 'M3'"));
         assertTrue(g, g.contains("jdk 'JDK17'"));
@@ -276,13 +276,13 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void configFileProviderStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - configFileProvider:\n            managedFiles:\n              - fileId: settings-xml\n                variable: MAVEN_SETTINGS\n            steps:\n              - sh: mvn -s $MAVEN_SETTINGS deploy\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - configFileProvider:\n            managedFiles:\n              - fileId: settings-xml\n                variable: MAVEN_SETTINGS\n            steps:\n              - sh: mvn -s $MAVEN_SETTINGS deploy\n");
         assertTrue(g, g.contains("configFileProvider("));
     }
 
     @Test public void withCredentials_certificate() throws Exception {
         // GAP-04: certificate binding type was falling through to string() default
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - certificate:\n                  credentialsId: my-cert\n                  keystoreVariable: KEYSTORE\n                  aliasVariable: ALIAS\n                  passwordVariable: PASSWORD\n            steps:\n              - sh: use-cert.sh\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - certificate:\n                  credentialsId: my-cert\n                  keystoreVariable: KEYSTORE\n                  aliasVariable: ALIAS\n                  passwordVariable: PASSWORD\n            steps:\n              - sh: use-cert.sh\n");
         assertTrue(g, g.contains("certificate(credentialsId: 'my-cert'"));
         assertTrue(g, g.contains("keystoreVariable: 'KEYSTORE'"));
         assertTrue(g, g.contains("aliasVariable: 'ALIAS'"));
@@ -292,28 +292,28 @@ public class Phase1IntegrationTest {
 
     @Test public void withCredentials_usernameColonPassword() throws Exception {
         // GAP-04: usernameColonPassword binding type was falling through to string() default
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - usernameColonPassword:\n                  credentialsId: my-creds\n                  variable: USER_PASS\n            steps:\n              - sh: curl-with-creds.sh\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withCredentials:\n            bindings:\n              - usernameColonPassword:\n                  credentialsId: my-creds\n                  variable: USER_PASS\n            steps:\n              - sh: curl-with-creds.sh\n");
         assertTrue(g, g.contains("usernameColonPassword(credentialsId: 'my-creds', variable: 'USER_PASS')"));
         assertFalse("Must not fall through to string()", g.contains("string(variable:"));
     }
 
     @Test public void withDockerRegistryStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withDockerRegistry:\n            url: https://registry.example.com\n            credentialsId: docker-creds\n            steps:\n              - sh: docker push myimage\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - withDockerRegistry:\n            url: https://registry.example.com\n            credentialsId: docker-creds\n            steps:\n              - sh: docker push myimage\n");
         assertTrue(g, g.contains("docker") || g.contains("withDockerRegistry"));
     }
 
     @Test public void podTemplateStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - podTemplate:\n            label: mypod\n            containers:\n              - name: golang\n                image: golang:1.21\n            steps:\n              - echo: in pod\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - podTemplate:\n            label: mypod\n            containers:\n              - name: golang\n                image: golang:1.21\n            steps:\n              - echo: in pod\n");
         assertTrue(g, g.contains("podTemplate("));
     }
 
     @Test public void recordCoverageStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - recordCoverage:\n            tools:\n              - name: jacoco\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - recordCoverage:\n            tools:\n              - name: jacoco\n");
         assertTrue(g, g.contains("recordCoverage("));
     }
 
     @Test public void recordIssuesStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - recordIssues:\n            tools:\n              - name: java\n            qualityGates:\n              - threshold: 1\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - recordIssues:\n            tools:\n              - name: java\n            qualityGates:\n              - threshold: 1\n");
         assertTrue(g, g.contains("recordIssues("));
     }
 
@@ -322,13 +322,13 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void buildStep_downstream() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            wait: true\n            propagate: false\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            wait: true\n            propagate: false\n");
         assertTrue(g, g.contains("build(job: 'downstream-job'"));
     }
 
     @Test public void buildStep_withParameters() throws Exception {
         // GAP-03: parameters map should emit type(name: 'x', value: 'y') not Java Map.toString()
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            parameters:\n              - string:\n                  name: VERSION\n                  value: \"1.0\"\n              - booleanParam:\n                  name: SKIP_TESTS\n                  value: false\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            parameters:\n              - string:\n                  name: VERSION\n                  value: \"1.0\"\n              - booleanParam:\n                  name: SKIP_TESTS\n                  value: false\n");
         assertTrue(g, g.contains("parameters: ["));
         assertTrue(g, g.contains("string(name: 'VERSION', value: '1.0')"));
         assertTrue(g, g.contains("booleanParam(name: 'SKIP_TESTS', value: false)"));
@@ -337,13 +337,13 @@ public class Phase1IntegrationTest {
 
     @Test public void buildStep_withQuietPeriod() throws Exception {
         // GAP-02: quietPeriod was silently dropped from the generated build() call
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            quietPeriod: 30\n            wait: false\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - build:\n            job: downstream-job\n            quietPeriod: 30\n            wait: false\n");
         assertTrue(g, g.contains("quietPeriod: 30"));
         assertTrue(g, g.contains("build(job: 'downstream-job'"));
     }
 
     @Test public void copyArtifactsStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - copyArtifacts:\n            projectName: upstream\n            filter: '**/*.jar'\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - copyArtifacts:\n            projectName: upstream\n            filter: '**/*.jar'\n");
         assertTrue(g, g.contains("copyArtifacts("));
     }
 
@@ -352,33 +352,33 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void nestedIf() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - if:\n            condition: \"a > 0\"\n            steps:\n              - if:\n                  condition: \"b > 0\"\n                  steps:\n                    - echo: both positive\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - if:\n            condition: \"a > 0\"\n            steps:\n              - if:\n                  condition: \"b > 0\"\n                  steps:\n                    - echo: both positive\n");
         // Two if blocks should both appear
         int count = g.split("if \\(").length - 1;
         assertTrue("Expected 2 if blocks, got " + count, count >= 2);
     }
 
     @Test public void eachStep_inSteps() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: Dynamic\n      steps:\n        - each:\n            items: \"['a', 'b', 'c']\"\n            as: item\n            steps:\n              - echo: building\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: Dynamic\n      steps:\n        - each:\n            items: \"['a', 'b', 'c']\"\n            as: item\n            steps:\n              - echo: building\n");
         assertTrue(g, g.contains("['a', 'b', 'c'].each { item ->"));
     }
 
     @Test public void eachStep_atStageLevel() throws Exception {
         // each: at stage level wraps stages in a .each {} loop
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - each:\n        items: \"['api', 'web']\"\n        as: svc\n      stages:\n        - stage: \"Deploy ${svc}\"\n          steps:\n            - sh: \"deploy.sh ${svc}\"\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - each:\n        items: \"['api', 'web']\"\n        as: svc\n      stages:\n        - stage: \"Deploy ${svc}\"\n          steps:\n            - sh: \"deploy.sh ${svc}\"\n");
         assertTrue(g, g.contains("['api', 'web'].each { svc ->"));
         assertTrue(g, g.contains("stage(\"Deploy ${svc}\")"));
     }
 
     @Test public void tryCatch_withVariable() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - try:\n            steps:\n              - sh: risky\n            catch:\n              variable: e\n              steps:\n                - echo: \"caught ${e}\"\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - try:\n            steps:\n              - sh: risky\n            catch:\n              variable: e\n              steps:\n                - echo: \"caught ${e}\"\n");
         assertTrue(g, g.contains("catch (e)") || g.contains("catch(e)"));
     }
 
     @Test public void tryCatch_withExceptionType() throws Exception {
         // When catch specifies a type, the Groovy output should be: } catch (IOException e) {
         String yaml =
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
             "        - try:\n" +
             "            steps:\n" +
             "              - sh: risky\n" +
@@ -392,7 +392,7 @@ public class Phase1IntegrationTest {
     }
 
     @Test public void switchStep_withDefault() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - switch:\n            on: env.BRANCH_NAME\n            cases:\n              - case: main\n                steps:\n                  - sh: deploy-prod\n              - case: develop\n                steps:\n                  - sh: deploy-dev\n            default:\n              - echo: skip\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - switch:\n            on: env.BRANCH_NAME\n            cases:\n              - case: main\n                steps:\n                  - sh: deploy-prod\n              - case: develop\n                steps:\n                  - sh: deploy-dev\n            default:\n              - echo: skip\n");
         assertTrue(g, g.contains("switch (env.BRANCH_NAME)"));
         assertTrue(g, g.contains("case 'main':"));
         assertTrue(g, g.contains("case 'develop':"));
@@ -401,7 +401,7 @@ public class Phase1IntegrationTest {
 
     @Test public void switchStep_fallThrough() throws Exception {
         // A case with no steps is a fall-through label; should NOT emit 'break' after it.
-        String yaml = "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - switch:\n            on: params.ENV\n            cases:\n              - case: staging\n              - case: preprod\n                steps:\n                  - sh: deploy-staging.sh\n            default:\n              - sh: deploy-dev.sh\n";
+        String yaml = "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - switch:\n            on: params.ENV\n            cases:\n              - case: staging\n              - case: preprod\n                steps:\n                  - sh: deploy-staging.sh\n            default:\n              - sh: deploy-dev.sh\n";
         String g = groovy(yaml);
         assertTrue(g, g.contains("case 'staging':"));
         assertTrue(g, g.contains("case 'preprod':"));
@@ -417,7 +417,7 @@ public class Phase1IntegrationTest {
     @Test public void switchStep_terminatorContinue() throws Exception {
         // terminator: continue on a case must emit 'continue' instead of 'break' in Groovy.
         String yaml =
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
             "        - switch:\n            on: params.ENV\n            cases:\n" +
             "              - case: prod\n                steps:\n                  - sh: deploy-prod.sh\n                terminator: continue\n" +
             "              - case: dev\n                steps:\n                  - sh: deploy-dev.sh\n";
@@ -441,7 +441,7 @@ public class Phase1IntegrationTest {
     @Test public void switchStep_fallThroughAndTerminatorContinue() throws Exception {
         // Fall-through label (no steps) + last case uses terminator: continue.
         String yaml =
-            "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
+            "pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n" +
             "        - switch:\n            on: params.ENV\n            cases:\n" +
             "              - case: staging\n" +  // fall-through, no steps
             "              - case: preprod\n                steps:\n                  - sh: deploy-staging.sh\n                terminator: continue\n" +
@@ -462,7 +462,7 @@ public class Phase1IntegrationTest {
     }
 
     @Test public void whileStep_roundTrip() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - while:\n            condition: \"count < 5\"\n            steps:\n              - echo: loop\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - while:\n            condition: \"count < 5\"\n            steps:\n              - echo: loop\n");
         assertTrue(g, g.contains("while (count < 5)"));
     }
 
@@ -471,7 +471,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void propertiesPreamble_multipleEntries() throws Exception {
-        String g = groovy("schemaVersion: 1\nproperties:\n  - disableConcurrentBuilds: {}\n  - buildDiscarder:\n      logRotator:\n        numToKeepStr: '5'\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("properties:\n  - disableConcurrentBuilds: {}\n  - buildDiscarder:\n      logRotator:\n        numToKeepStr: '5'\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("properties(["));
         assertTrue(g, g.contains("disableConcurrentBuilds()"));
         assertTrue(g, g.contains("buildDiscarder("));
@@ -482,7 +482,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void library_dynamicStep() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - library:\n            identifier: my-shared-lib@main\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - library:\n            identifier: my-shared-lib@main\n");
         assertTrue(g, g.contains("library(identifier: 'my-shared-lib@main'"));
     }
 
@@ -491,7 +491,7 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void helpers_multipleWithMixedAnnotations() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  helpers:\n    - name: parseJson\n      nonCPS: true\n      body: \"return new groovy.json.JsonSlurper().parseText(text)\"\n      params:\n        - name: text\n          type: String\n    - name: greet\n      body: \"echo 'hello'\"\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("pipeline:\n  agent: any\n  helpers:\n    - name: parseJson\n      nonCPS: true\n      body: \"return new groovy.json.JsonSlurper().parseText(text)\"\n      params:\n        - name: text\n          type: String\n    - name: greet\n      body: \"echo 'hello'\"\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("@NonCPS"));
         assertTrue(g, g.contains("def parseJson(String text)"));
         assertTrue(g, g.contains("def greet()"));
@@ -502,12 +502,12 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void vars_listValue() throws Exception {
-        String g = groovy("schemaVersion: 1\nvars:\n  MODULES:\n    - api\n    - web\n    - worker\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("vars:\n  MODULES:\n    - api\n    - web\n    - worker\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("def MODULES ="));
     }
 
     @Test public void commands_withInputs() throws Exception {
-        String g = groovy("schemaVersion: 1\ncommands:\n  - name: deployService\n    steps:\n      - sh: deploy service\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+        String g = groovy("commands:\n  - name: deployService\n    steps:\n      - sh: deploy service\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(g, g.contains("def deployService"));
     }
 
@@ -518,21 +518,21 @@ public class Phase1IntegrationTest {
     @Test public void validator_stageWithoutName_error() {
         YamlValidator v = new YamlValidator();
         List<ValidationIssue> issues = v.validate(
-                "schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - steps:\n        - echo: hi\n");
+                "pipeline:\n  agent: any\n  stages:\n    - steps:\n        - echo: hi\n");
         assertTrue(issues.stream().anyMatch(i -> i.getMessage().contains("stage")));
     }
 
     @Test public void validator_unknownRootKey_warning() {
         YamlValidator v = new YamlValidator();
         List<ValidationIssue> issues = v.validate(
-                "schemaVersion: 1\nfoo: bar\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
+                "foo: bar\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - echo: hi\n");
         assertTrue(issues.stream().anyMatch(i -> i.getSeverity() == ValidationIssue.Severity.WARNING));
     }
 
     @Test public void validator_complexPipeline_noErrors() {
         YamlValidator v = new YamlValidator();
         List<ValidationIssue> issues = v.validate(
-                "schemaVersion: 1\npipeline:\n  agent: any\n  options:\n    timeout:\n      time: 1\n      unit: HOURS\n" +
+                "pipeline:\n  agent: any\n  options:\n    timeout:\n      time: 1\n      unit: HOURS\n" +
                 "  environment:\n    FOO: bar\n  stages:\n    - stage: Build\n      steps:\n        - sh: mvn package\n" +
                 "    - stage: Test\n      steps:\n        - sh: mvn test\n  post:\n    always:\n      - echo: done\n");
         long errorCount = issues.stream().filter(ValidationIssue::isError).count();
@@ -545,8 +545,8 @@ public class Phase1IntegrationTest {
     }
 
     @Test public void validator_lineNumber_pipeline() {
-        int line = YamlValidator.lineOf("schemaVersion: 1\nvars:\n  X: 1\npipeline:\n  agent: any\n", "pipeline");
-        assertEquals(4, line);
+        int line = YamlValidator.lineOf("vars:\n  X: 1\npipeline:\n  agent: any\n", "pipeline");
+        assertEquals(3, line);
     }
 
     // ========================================================================
@@ -563,7 +563,6 @@ public class Phase1IntegrationTest {
 
     @Test public void jsonSchema_containsKeyElements() throws Exception {
         String schema = JsonSchemaGenerator.generate();
-        assertTrue(schema.contains("schemaVersion"));
         assertTrue(schema.contains("pipeline"));
         assertTrue(schema.contains("agent"));
         assertTrue(schema.contains("stages"));
@@ -598,12 +597,12 @@ public class Phase1IntegrationTest {
     // ========================================================================
 
     @Test public void genericStep_unknownStepPassthrough() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - myCustomStep:\n            param1: value1\n            param2: 42\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - myCustomStep:\n            param1: value1\n            param2: 42\n");
         assertTrue(g, g.contains("myCustomStep("));
     }
 
     @Test public void genericStep_scalarArg() throws Exception {
-        String g = groovy("schemaVersion: 1\npipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - someStep: hello\n");
+        String g = groovy("pipeline:\n  agent: any\n  stages:\n    - stage: S\n      steps:\n        - someStep: hello\n");
         assertTrue(g, g.contains("someStep 'hello'"));
     }
 
@@ -613,7 +612,6 @@ public class Phase1IntegrationTest {
 
     @Test public void fullPipeline_multiStageWithPost() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  environment:\n" +
@@ -647,7 +645,6 @@ public class Phase1IntegrationTest {
 
     @Test public void fullPipeline_withLibrariesHelpersVars() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "vars:\n" +
                 "  DEPLOY_ENV: production\n" +
                 "pipeline:\n" +
@@ -677,7 +674,6 @@ public class Phase1IntegrationTest {
 
     @Test public void fullPipeline_withPropertiesAndControlFlow() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "properties:\n" +
                 "  - disableConcurrentBuilds: {}\n" +
                 "pipeline:\n" +
@@ -711,7 +707,6 @@ public class Phase1IntegrationTest {
 
     @Test public void checkout_classGitSCM_emitsMapLiteral() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  stages:\n" +
@@ -738,7 +733,6 @@ public class Phase1IntegrationTest {
 
     @Test public void checkout_classGitSCM_withCloneOption() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  stages:\n" +
@@ -765,7 +759,6 @@ public class Phase1IntegrationTest {
 
     @Test public void checkout_scm_stillWorks() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  stages:\n" +
@@ -777,7 +770,6 @@ public class Phase1IntegrationTest {
 
     @Test public void genericStep_withMapParams_emitsNamedParams() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  stages:\n" +
@@ -795,7 +787,6 @@ public class Phase1IntegrationTest {
 
     @Test public void genericStep_withNestedMaps_emitsGroovyLiterals() throws Exception {
         String g = groovy(
-                "schemaVersion: 1\n" +
                 "pipeline:\n" +
                 "  agent: any\n" +
                 "  stages:\n" +

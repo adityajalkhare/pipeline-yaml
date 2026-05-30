@@ -30,7 +30,6 @@ class JsonSchemaGeneratorTest {
         String schema = JsonSchemaGenerator.generate();
         assertNotNull(schema);
         assertTrue(schema.contains("\"$schema\""), "must declare a $schema URI");
-        assertTrue(schema.contains("\"schemaVersion\""), "must include schemaVersion key");
         assertTrue(schema.contains("\"definitions\""), "must include definitions block");
         // Permissive steps shape: no oneOf for individual steps when registry is absent.
         // Use the steps definition: it should contain "additionalProperties": true.

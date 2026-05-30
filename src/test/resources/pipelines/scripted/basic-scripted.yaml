@@ -1,0 +1,14 @@
+scripted:
+  agent: "docker-agent"
+  stages:
+    - stage: Build
+      steps:
+        - sh: "mvn clean package -DskipTests"
+    - stage: Test
+      steps:
+        - sh: "mvn test"
+    - stage: Deploy
+      when:
+        expression: "env.BRANCH_NAME == 'main'"
+      steps:
+        - sh: "kubectl apply -f deploy.yaml"

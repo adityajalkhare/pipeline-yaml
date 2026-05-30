@@ -52,6 +52,33 @@ public class StepDeserializer extends StdDeserializer<Step> {
                 GenericStep gs = new GenericStep();
                 if (value != null && value.isTextual()) {
                     gs.setGroovy(value.asText());
+                } else if (value != null && value.isObject()) {
+                    // YAML treats unquoted { ... } as a flow mapping, e.g.
+                    // `groovy: { this.sh(echo done) }` parses as {key: null}.
+                    // Reconstruct as a Groovy closure wrapping the key text.
+                    if (value.size() == 1) {
+                        String key = value.fieldNames().next();
+                        JsonNode val = value.get(key);
+                        if (val == null || val.isNull()) {
+                            gs.setGroovy("{ " + key + " }");
+                        } else {
+                            gs.setGroovy("{ " + key + ": " + val.asText() + " }");
+                        }
+                    } else {
+                        // Multiple keys - reconstruct as best we can
+                        StringBuilder sb = new StringBuilder("{ ");
+                        var fields = value.fields();
+                        while (fields.hasNext()) {
+                            var entry = fields.next();
+                            sb.append(entry.getKey());
+                            if (entry.getValue() != null && !entry.getValue().isNull()) {
+                                sb.append(": ").append(entry.getValue().asText());
+                            }
+                            if (fields.hasNext()) sb.append("; ");
+                        }
+                        sb.append(" }");
+                        gs.setGroovy(sb.toString());
+                    }
                 } else if (value != null && !value.isNull()) {
                     throw new IOException("`groovy:` must be a YAML string. Got: " + value.getNodeType());
                 }

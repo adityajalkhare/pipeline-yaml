@@ -1,7 +1,7 @@
 package io.jenkins.plugins.pipeline.yaml;
 
 import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
-import io.jenkins.plugins.pipeline.yaml.converter.YamlToGroovyConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.forward.YamlToGroovyConverter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.model.Pipeline;
 import io.jenkins.plugins.pipeline.yaml.model.Stage;
@@ -37,7 +37,6 @@ class RealWorldPipelineTest {
     void javaMavenK8s_parsesSuccessfully() throws Exception {
         PipelineRoot root = parse("java-maven-k8s.yaml");
         assertNotNull(root.getPipeline());
-        assertEquals(1, root.getSchemaVersion());
     }
 
     @Test

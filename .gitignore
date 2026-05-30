@@ -18,3 +18,5 @@ work/
 .vscode
 manualtestdata/
 **/manual/
+docs/yaml-shared-library-schema.md
+.DS_Store
