@@ -1,10 +1,12 @@
 package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.emitter.EmitterResolver;
 import io.jenkins.plugins.pipeline.yaml.registry.StepRegistry;
 import io.jenkins.plugins.pipeline.yaml.registry.StepRegistry.StepDescriptorEntry;
 import org.codehaus.groovy.ast.ModuleNode;
 import org.codehaus.groovy.ast.expr.*;
 import org.codehaus.groovy.ast.stmt.*;
+import org.jenkinsci.plugins.structs.describable.UninstantiatedDescribable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,6 +34,13 @@ import java.util.Set;
 public final class ScriptedReverseConverter {
 
     private ScriptedReverseConverter() {}
+
+    /**
+     * Thread-local flag for the emitter-chain mode. Set at the start of
+     * {@link #parse(String, boolean)} and read by {@link #extractSteps}.
+     * Avoids threading the boolean through ~10 intermediate methods.
+     */
+    private static final ThreadLocal<Boolean> USE_EMITTER_CHAIN = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     // -- Step metadata for offline/test use (mirrors StepRegistry API) --------
 
@@ -106,6 +115,28 @@ public final class ScriptedReverseConverter {
      * Falls back to a line-based parser when AST compilation fails.
      */
     public static String parse(String groovy) {
+        return parse(groovy, false);
+    }
+
+    /**
+     * Parses {@code groovy} and returns a YAML string starting with {@code scripted:}.
+     * When {@code useEmitterChain} is true, step extraction uses the
+     * {@link EmitterResolver} (Phase 3 DescribableModel-based) path instead of
+     * the hardcoded KNOWN_STEPS / StepRegistry path.
+     *
+     * @param groovy           scripted pipeline Groovy source
+     * @param useEmitterChain  true to use AstArgExtractor + EmitterResolver for steps
+     */
+    public static String parse(String groovy, boolean useEmitterChain) {
+        USE_EMITTER_CHAIN.set(useEmitterChain);
+        try {
+            return doParse(groovy);
+        } finally {
+            USE_EMITTER_CHAIN.remove();
+        }
+    }
+
+    private static String doParse(String groovy) {
         ModuleNode module;
         try {
             module = GroovyAstUtils.compile(groovy);
@@ -545,12 +576,24 @@ public final class ScriptedReverseConverter {
      * Converts a list of statements to YAML step entries. Tries typed extraction
      * first (sh, echo, archiveArtifacts, block steps, etc.), falling back to
      * {@code groovy:} for unrecognized patterns.
+     * Reads the emitter-chain flag from {@link #USE_EMITTER_CHAIN}.
      */
     private static List<Map<String, Object>> extractSteps(List<Statement> stmts, String[] sourceLines) {
+        return extractSteps(stmts, sourceLines, USE_EMITTER_CHAIN.get());
+    }
+
+    /**
+     * Converts a list of statements to YAML step entries.
+     * When {@code useEmitterChain} is true, uses {@link AstArgExtractor} +
+     * {@link EmitterResolver} for step extraction (DescribableModel-based).
+     * Otherwise uses the legacy KNOWN_STEPS / StepRegistry path.
+     */
+    private static List<Map<String, Object>> extractSteps(List<Statement> stmts, String[] sourceLines,
+                                                           boolean useEmitterChain) {
         List<Map<String, Object>> steps = new ArrayList<>();
         if (stmts == null || stmts.isEmpty()) return steps;
         for (Statement st : stmts) {
-            Map<String, Object> typed = tryTypedStep(st, sourceLines);
+            Map<String, Object> typed = tryTypedStep(st, sourceLines, useEmitterChain);
             if (typed != null) {
                 steps.add(typed);
             } else {
@@ -569,7 +612,8 @@ public final class ScriptedReverseConverter {
      * Attempts to extract a typed YAML step from a statement.
      * Returns a single-key map ({name: value}) on success, null on failure.
      */
-    private static Map<String, Object> tryTypedStep(Statement st, String[] sourceLines) {
+    private static Map<String, Object> tryTypedStep(Statement st, String[] sourceLines,
+                                                     boolean useEmitterChain) {
         MethodCallExpression mce = GroovyAstUtils.asMethodCall(st);
         if (mce == null) return null;
 
@@ -582,6 +626,27 @@ public final class ScriptedReverseConverter {
             return null;
         }
 
+        // Phase 3 path: AstArgExtractor → EmitterResolver
+        if (useEmitterChain) {
+            UninstantiatedDescribable ud = AstArgExtractor.extractAsUD(mce);
+            if (ud == null) return null; // falls to groovy: escape hatch
+
+            // Extract body steps from trailing closure (if any)
+            ClosureExpression closure = GroovyAstUtils.lastClosureArg(mce);
+            List<Object> bodySteps = null;
+            if (closure != null) {
+                BlockStatement block = getBlock(closure.getCode());
+                if (block != null) {
+                    bodySteps = new ArrayList<>(extractSteps(block.getStatements(), sourceLines, true));
+                }
+            }
+
+            Object result = EmitterResolver.emitStep(ud, bodySteps);
+            if (result == null) return null;
+            return singleKeyMap(ud.getSymbol(), result);
+        }
+
+        // Legacy path: KNOWN_STEPS + buildStepYaml
         StepMeta meta = resolveStepMeta(name);
 
         List<Expression> args = GroovyAstUtils.flattenArgs(mce.getArguments());

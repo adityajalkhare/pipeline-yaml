@@ -80,13 +80,12 @@ public final class DeclarativeYamlEmitter {
         try {
             def = Converter.scriptToPipelineDef(groovy);
         } catch (Exception e) {
-            // GAP-CONVERTER-PARSE-FAILURE: pipeline-model parser raises a wide
-            // range of exceptions for malformed / scripted / plugin-only input.
-            // Fall through to the scripted sentinel to keep downstream stable.
-            return DeclarativeReverseConverter.scriptedFallback(groovy, e.getMessage());
+            // pipeline-model parser rejects scripted / malformed input.
+            // Try the scripted converter with emitter chain (Phase 3).
+            return tryScriptedOrFallback(groovy, e.getMessage());
         }
         if (def == null) {
-            return DeclarativeReverseConverter.scriptedFallback(groovy, "no pipeline block found");
+            return tryScriptedOrFallback(groovy, "no pipeline block found");
         }
         // Strip source locations so any future round-trip (.toJSON / equals)
         // stays positional-noise-free; the AST walker doesn't depend on them.
@@ -94,6 +93,17 @@ public final class DeclarativeYamlEmitter {
 
         PipelineRoot root = DeclarativeAstToModel.toPipelineRoot(def);
         return emit(root);
+    }
+
+    /**
+     * Attempts scripted converter with emitter chain; falls back to sentinel on failure.
+     */
+    private static String tryScriptedOrFallback(String groovy, String reason) {
+        try {
+            return ScriptedReverseConverter.parse(groovy, true);
+        } catch (Exception e) {
+            return DeclarativeReverseConverter.scriptedFallback(groovy, reason);
+        }
     }
 
     // ---- minimal YAML emitter --------------------------------------------
