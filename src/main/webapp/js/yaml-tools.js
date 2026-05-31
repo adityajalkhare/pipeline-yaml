@@ -172,6 +172,17 @@
 
   // -- Tab 2: Groovy → YAML ------------------------------------------------
   document.getElementById('btn-convert').addEventListener('click', () => {
-    postForText('groovyToYaml', 'groovy', 'groovy-input', 'convert-output', 'btn-copy-convert', 'Converting...');
+    const useAst = document.getElementById('chk-ast-engine').checked;
+    const engineParam = useAst ? '&engine=ast' : '';
+    const out = document.getElementById('convert-output');
+    out.className = 'yaml-preview-output';
+    out.textContent = 'Converting...';
+    fetch(base + 'groovyToYaml', {
+      method: 'POST', headers: postHeaders(),
+      body: 'groovy=' + encodeURIComponent(document.getElementById('groovy-input').value) + engineParam
+    }).then(r => {
+      if (r.ok) return r.text().then(t => { out.textContent = t; enableCopyBtn('btn-copy-convert'); });
+      return handleErrorResponse(r).then(msg => setError(out, msg));
+    }).catch(e => setError(out, e.toString()));
   });
 })();

@@ -9,10 +9,14 @@ import io.jenkins.plugins.pipeline.yaml.definition.YamlParser;
 import io.jenkins.plugins.pipeline.yaml.converter.forward.DeclarativeForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.converter.forward.ScriptedForwardConverter;
 import io.jenkins.plugins.pipeline.yaml.converter.reverse.DeclarativeReverseConverter;
+import io.jenkins.plugins.pipeline.yaml.converter.reverse.DeclarativeYamlEmitter;
 import io.jenkins.plugins.pipeline.yaml.model.PipelineRoot;
 import io.jenkins.plugins.pipeline.yaml.validation.ValidationIssue;
 import io.jenkins.plugins.pipeline.yaml.validation.YamlValidator;
 import jenkins.model.Jenkins;
+import org.jenkinsci.plugins.structs.describable.DescribableModel;
+import org.jenkinsci.plugins.structs.describable.DescribableParameter;
+import org.jenkinsci.plugins.workflow.steps.StepDescriptor;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.Stapler;
@@ -20,9 +24,12 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** YAML tools endpoint (generate, validate, convert, schema) at {@code /pipeline-yaml/}. */
 @Extension
@@ -96,7 +103,7 @@ public class YamlToolsAction implements RootAction {
                 if (etag.equals(ifNoneMatch)) {
                     rsp.setStatus(304);
                     rsp.setHeader("ETag", etag);
-                    rsp.setHeader("Cache-Control", "no-cache, must-revalidate");
+                    rsp.setHeader("Cache-Control", "no-cache");
                     return;
                 }
                 rsp.setStatus(200);
@@ -105,7 +112,7 @@ public class YamlToolsAction implements RootAction {
                 // content sniffing. Charset suffix is required for browsers to render inline.
                 rsp.setContentType("application/schema+json;charset=UTF-8");
                 rsp.setHeader("ETag", etag);
-                rsp.setHeader("Cache-Control", "no-cache, must-revalidate");
+                rsp.setHeader("Cache-Control", "no-cache");
                 rsp.getWriter().write(schema);
             }
         };
@@ -130,13 +137,89 @@ public class YamlToolsAction implements RootAction {
         Jenkins.get().checkPermission(Jenkins.READ);
         String groovy = Stapler.getCurrentRequest2().getParameter("groovy");
         if (groovy == null || groovy.isBlank()) return jsonError(400, "groovy parameter is required");
+        String engine = Stapler.getCurrentRequest2().getParameter("engine");
         try {
-            String yaml = DeclarativeReverseConverter.convert(groovy);
+            String yaml = "ast".equals(engine)
+                    ? DeclarativeYamlEmitter.convertGroovyToYaml(groovy)
+                    : DeclarativeReverseConverter.convert(groovy);
             return HttpResponses.plainText(yaml);
         } catch (Exception e) {
             return jsonError(400, e.getMessage());
         }
     }
+
+    /**
+     * Serves a JSON document describing every registered pipeline step's parameters,
+     * types, and whether it accepts a block argument. Used by the reverse converter
+     * and editor tooling.
+     *
+     * Endpoint: GET /pipeline-yaml/steps
+     */
+    public HttpResponse doSteps() {
+        Jenkins.get().checkPermission(Jenkins.READ);
+
+        Map<String, Object> schema = buildStepSchema();
+        final String json;
+        try {
+            json = STEPS_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(schema);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to serialize step schema", e);
+        }
+
+        String etag = "\"steps-" + Integer.toHexString(json.hashCode()) + "-" + json.length() + "\"";
+
+        return new HttpResponse() {
+            @Override
+            public void generateResponse(StaplerRequest2 req, StaplerResponse2 rsp, Object node)
+                    throws IOException, ServletException {
+                String ifNoneMatch = req.getHeader("If-None-Match");
+                if (etag.equals(ifNoneMatch)) {
+                    rsp.setStatus(304);
+                    rsp.setHeader("ETag", etag);
+                    rsp.setHeader("Cache-Control", "no-cache");
+                    return;
+                }
+                rsp.setStatus(200);
+                rsp.setContentType("application/json;charset=UTF-8");
+                rsp.setHeader("ETag", etag);
+                rsp.setHeader("Cache-Control", "no-cache");
+                rsp.getWriter().write(json);
+            }
+        };
+    }
+
+    /**
+     * Builds a map of all registered pipeline steps with parameter metadata.
+     * Can be called programmatically by the reverse converter.
+     */
+    public static Map<String, Object> buildStepSchema() {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        for (StepDescriptor sd : StepDescriptor.all()) {
+            String functionName = sd.getFunctionName();
+            if (functionName == null || functionName.isEmpty()) continue;
+            try {
+                DescribableModel<?> model = DescribableModel.of(sd.clazz);
+                Map<String, Object> params = new LinkedHashMap<>();
+                for (DescribableParameter p : model.getParameters()) {
+                    Map<String, Object> paramInfo = new LinkedHashMap<>();
+                    paramInfo.put("type", p.getErasedType().getSimpleName());
+                    paramInfo.put("required", p.isRequired());
+                    paramInfo.put("deprecated", p.isDeprecated());
+                    params.put(p.getName(), paramInfo);
+                }
+                Map<String, Object> stepInfo = new LinkedHashMap<>();
+                stepInfo.put("takesBlock", sd.takesImplicitBlockArgument());
+                stepInfo.put("displayName", sd.getDisplayName());
+                stepInfo.put("parameters", params);
+                schema.put(functionName, stepInfo);
+            } catch (Exception ignored) {
+                // Some steps don't have a clean DescribableModel - skip them
+            }
+        }
+        return schema;
+    }
+
+    private static final ObjectMapper STEPS_MAPPER = new ObjectMapper();
 
     private static HttpResponse jsonResponse(int status, String json) {
         return new HttpResponse() {

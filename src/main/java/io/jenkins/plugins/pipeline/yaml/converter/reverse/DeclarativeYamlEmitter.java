@@ -1,7 +1,10 @@
 package io.jenkins.plugins.pipeline.yaml.converter.reverse;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,6 +25,9 @@ import io.jenkins.plugins.pipeline.yaml.model.trigger.TriggerDefinition;
 
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTPipelineDef;
 import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
+import org.jenkinsci.plugins.structs.describable.DescribableModel;
+import org.jenkinsci.plugins.structs.describable.DescribableParameter;
+import org.jenkinsci.plugins.workflow.steps.StepDescriptor;
 
 /**
  * Primary reverse-converter path: delegates to upstream
@@ -53,7 +59,9 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter;
  * parser delegates to {@link DeclarativeReverseConverter#scriptedFallback(String, String)}
  * so corpus runs do not crash.
  */
-final class DeclarativeYamlEmitter {
+public final class DeclarativeYamlEmitter {
+
+    private static final Logger LOG = Logger.getLogger(DeclarativeYamlEmitter.class.getName());
 
     private DeclarativeYamlEmitter() {}
 
@@ -67,7 +75,7 @@ final class DeclarativeYamlEmitter {
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .configure(SerializationFeature.WRITE_NULL_MAP_VALUES, false);
 
-    static String convertGroovyToYaml(String groovy) {
+    public static String convertGroovyToYaml(String groovy) {
         ModelASTPipelineDef def;
         try {
             def = Converter.scriptToPipelineDef(groovy);
@@ -101,8 +109,13 @@ final class DeclarativeYamlEmitter {
 
     private static void emitPipeline(Pipeline p, StringBuilder sb, String indent) {
         if (p.getAgent() != null) {
-            sb.append(indent).append("agent:\n");
-            emitAgent(p.getAgent(), sb, indent + "  ");
+            String agentScalar = agentScalarShorthand(p.getAgent());
+            if (agentScalar != null) {
+                sb.append(indent).append("agent: ").append(agentScalar).append('\n');
+            } else {
+                sb.append(indent).append("agent:\n");
+                emitAgent(p.getAgent(), sb, indent + "  ");
+            }
         }
         if (p.getEnvironment() != null && !p.getEnvironment().isEmpty()) {
             sb.append(indent).append("environment:\n");
@@ -225,6 +238,13 @@ final class DeclarativeYamlEmitter {
         }
         sb.append(indent).append("- ").append(name).append(":\n");
         emitMap(props, sb, indent + "    ");
+    }
+
+    /** Returns "any" or "none" when the agent can be expressed as a scalar shorthand. */
+    private static String agentScalarShorthand(Agent a) {
+        if (a.getType() == Agent.Type.ANY) return "any";
+        if (a.getType() == Agent.Type.NONE) return "none";
+        return null;
     }
 
     private static void emitAgent(Agent a, StringBuilder sb, String indent) {
@@ -372,8 +392,13 @@ final class DeclarativeYamlEmitter {
         // YAML reads consistently regardless of nesting depth. Each block is
         // skipped silently when its model field is null/empty.
         if (s.getAgent() != null) {
-            sb.append(childIndent).append("agent:\n");
-            emitAgent(s.getAgent(), sb, childIndent + "  ");
+            String agentScalar = agentScalarShorthand(s.getAgent());
+            if (agentScalar != null) {
+                sb.append(childIndent).append("agent: ").append(agentScalar).append('\n');
+            } else {
+                sb.append(childIndent).append("agent:\n");
+                emitAgent(s.getAgent(), sb, childIndent + "  ");
+            }
         }
         if (s.getEnvironment() != null && !s.getEnvironment().isEmpty()) {
             sb.append(childIndent).append("environment:\n");
@@ -454,6 +479,47 @@ final class DeclarativeYamlEmitter {
         }
         String name = g.getStepName();
         Object raw = g.getRawBodyRaw();
+
+        // --- Script block: `script:` with raw Groovy body ---
+        if (raw != null && "script".equals(name)) {
+            String bodyText = raw.toString();
+            if (bodyText.indexOf('\n') < 0) {
+                sb.append(indent).append("- script: ").append(yamlScalar(bodyText)).append('\n');
+            } else {
+                sb.append(indent).append("- script: |\n");
+                String childIndent = indent + "    ";
+                for (String line : bodyText.split("\n", -1)) {
+                    sb.append(childIndent).append(line).append('\n');
+                }
+            }
+            return;
+        }
+
+        // --- Block-wrapper step: step with nested steps body ---
+        if (g.getBody() != null && !g.getBody().isEmpty()) {
+            Object value = g.getRawValue();
+            sb.append(indent).append("- ").append(name).append(":\n");
+            String childIndent = indent + "    ";
+            // Emit wrapper args first (e.g. time: 5, unit: MINUTES)
+            if (value instanceof Map<?,?> m && !m.isEmpty()) {
+                for (Map.Entry<?,?> e : m.entrySet()) {
+                    sb.append(childIndent).append(e.getKey()).append(": ").append(yamlScalar(e.getValue())).append('\n');
+                }
+            } else if (value != null && !(value instanceof Map)) {
+                // Sole-arg wrapper (e.g. dir('subdir') { ... }): use the real
+                // parameter name via DescribableModel - works generically for
+                // any step without per-step branches.
+                String paramName = soleRequiredParamName(name);
+                sb.append(childIndent).append(paramName).append(": ").append(yamlScalar(value)).append('\n');
+            }
+            // Emit nested steps
+            sb.append(childIndent).append("steps:\n");
+            for (Step child : g.getBody()) {
+                emitStep(child, sb, childIndent + "  ");
+            }
+            return;
+        }
+
         Object value = g.getRawValue();
         // No-arg step: `name: {}` shorthand.
         if (value instanceof Map<?,?> m && m.isEmpty() && raw == null) {
@@ -479,6 +545,31 @@ final class DeclarativeYamlEmitter {
         }
         // Fallback when neither rawValue nor a known shape applies.
         sb.append(indent).append("- ").append(name).append(": {}\n");
+    }
+
+    /**
+     * Finds the name of the sole required parameter for a step. When a step like
+     * {@code sh} has one required param ({@code script}), callers can collapse
+     * {@code sh: {script: "cmd"}} to the scalar shorthand {@code sh: cmd}.
+     * Returns a fallback of {@code "value"} when the descriptor is unavailable.
+     */
+    private static String soleRequiredParamName(String stepName) {
+        try {
+            StepDescriptor desc = StepDescriptor.byFunctionName(stepName);
+            if (desc == null) return "value";
+            DescribableModel<?> model = DescribableModel.of(desc.clazz);
+            DescribableParameter sole = null;
+            for (DescribableParameter p : model.getParameters()) {
+                if (p.isRequired()) {
+                    if (sole != null) return "value"; // multiple required
+                    sole = p;
+                }
+            }
+            return sole != null ? sole.getName() : "value";
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Could not resolve param name for step: " + stepName, e);
+            return "value";
+        }
     }
 
     /**

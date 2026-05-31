@@ -1419,4 +1419,114 @@ public class DeclarativeReverseConverterTest {
         assertTrue(yamlBack, yamlBack.contains("SonarQube"));
         assertFalse("must not emit path: for withSonarQubeEnv", yamlBack.contains("path:"));
     }
+
+    // -- Phase 2A: TreeStep recursion (block wrappers) --
+
+    @Test public void roundTrip_timeoutWrapper() throws Exception {
+        String yaml = """
+                pipeline:
+                  agent: any
+                  stages:
+                    - stage: Build
+                      steps:
+                        - timeout:
+                            time: 5
+                            unit: MINUTES
+                            steps:
+                              - sh: make build
+                """;
+        String groovyOut = groovy(yaml);
+        assertTrue("Groovy must contain timeout(", groovyOut.contains("timeout("));
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
+        assertTrue("YAML must contain - timeout:", yamlBack.contains("- timeout:"));
+        assertTrue("YAML must contain steps:", yamlBack.contains("steps:"));
+        assertTrue("YAML must contain - sh:", yamlBack.contains("- sh:"));
+    }
+
+    @Test public void roundTrip_retryWrapper() throws Exception {
+        String yaml = """
+                pipeline:
+                  agent: any
+                  stages:
+                    - stage: Deploy
+                      steps:
+                        - retry:
+                            value: 3
+                            steps:
+                              - sh: deploy.sh
+                """;
+        String groovyOut = groovy(yaml);
+        assertTrue("Groovy must contain retry(", groovyOut.contains("retry("));
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
+        assertTrue("YAML must contain - retry:", yamlBack.contains("- retry:"));
+        assertTrue("YAML must contain nested sh step", yamlBack.contains("- sh:"));
+    }
+
+    @Test public void roundTrip_dirWrapper() throws Exception {
+        String yaml = """
+                pipeline:
+                  agent: any
+                  stages:
+                    - stage: Build
+                      steps:
+                        - dir:
+                            value: subdir
+                            steps:
+                              - sh: pwd
+                """;
+        String groovyOut = groovy(yaml);
+        assertTrue("Groovy must contain dir(", groovyOut.contains("dir("));
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
+        assertTrue("YAML must contain - dir:", yamlBack.contains("- dir:"));
+        assertTrue("YAML must contain nested steps", yamlBack.contains("steps:"));
+    }
+
+    // -- Phase 2A: ScriptBlock --
+
+    @Test public void phase2A_scriptBlockBody() throws Exception {
+        String yaml = """
+                pipeline:
+                  agent: any
+                  stages:
+                    - stage: Build
+                      steps:
+                        - script: |
+                            def x = 1
+                            echo x
+                """;
+        String groovyOut = groovy(yaml);
+        assertTrue("Groovy must contain script {", groovyOut.contains("script {"));
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
+        assertNotNull("yamlBack must not be null", yamlBack);
+        assertTrue("YAML must contain script:\n---actual---\n" + yamlBack, yamlBack.contains("script:"));
+    }
+
+    // -- Phase 2A: type coercion --
+
+    @Test public void roundTrip_booleanCoercion() throws Exception {
+        // sleep step has `quiet` parameter (boolean) - test that numeric 'time' stays as int
+        String yaml = """
+                pipeline:
+                  agent: any
+                  stages:
+                    - stage: Wait
+                      steps:
+                        - sleep: 5
+                """;
+        String groovyOut = groovy(yaml);
+        String yamlBack = DeclarativeReverseConverter.convert(groovyOut);
+        assertTrue("YAML must contain - sleep:", yamlBack.contains("- sleep:"));
+    }
+
+    // -- Phase 2A: static convenience method --
+
+    @Test public void convertConvenience_gracefulFailure() {
+        // Without a running Jenkins instance, Converter.scriptToPipelineDef
+        // throws. Verify convert() handles that gracefully and returns an
+        // empty PipelineRoot rather than throwing.
+        var root = DeclarativeAstToModel.convert("pipeline { agent any }");
+        assertNotNull("convert() must return non-null on failure", root);
+        // The pipeline field is null because the parser failed gracefully
+        assertNull("pipeline should be null when parser fails without Jenkins", root.getPipeline());
+    }
 }

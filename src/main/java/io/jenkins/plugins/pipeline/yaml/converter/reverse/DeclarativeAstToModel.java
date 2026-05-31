@@ -47,19 +47,28 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTMethodCall;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTNamedArgumentList;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTOptions;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTPipelineDef;
+import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTScriptBlock;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTSingleArgument;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTStage;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTStageInput;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTStages;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTStep;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTTools;
+import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTTreeStep;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTTriggers;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTValue;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTWhen;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTWhenCondition;
 import org.jenkinsci.plugins.pipeline.modeldefinition.ast.ModelASTWhenContent;
 
+import org.jenkinsci.plugins.structs.describable.DescribableModel;
+import org.jenkinsci.plugins.structs.describable.DescribableParameter;
+import org.jenkinsci.plugins.workflow.steps.StepDescriptor;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Phase 2.0 Phase B (path C): walks a typed {@link ModelASTPipelineDef} produced
@@ -94,10 +103,34 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 final class DeclarativeAstToModel {
 
+    private static final Logger LOG = Logger.getLogger(DeclarativeAstToModel.class.getName());
+
     private DeclarativeAstToModel() {}
 
     /** Reused mapper for converting raw closure-map vars into typed agent POJOs. */
     private static final ObjectMapper POJO_MAPPER = new ObjectMapper();
+
+    /**
+     * One-shot convenience: parse Groovy Declarative Pipeline source into a
+     * {@link PipelineRoot}. Returns an empty root if the input cannot be parsed.
+     *
+     * @param groovy full Jenkinsfile source text
+     * @return populated {@code PipelineRoot} (never {@code null})
+     */
+    static PipelineRoot convert(String groovy) {
+        ModelASTPipelineDef def;
+        try {
+            def = org.jenkinsci.plugins.pipeline.modeldefinition.parser.Converter
+                    .scriptToPipelineDef(groovy);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Failed to parse pipeline from Groovy source", e);
+            return new PipelineRoot();
+        }
+        if (def != null) {
+            try { def.removeSourceLocation(); } catch (Exception ignored) {}
+        }
+        return toPipelineRoot(def);
+    }
 
     /**
      * Build a {@link PipelineRoot} from a parsed {@link ModelASTPipelineDef}.
@@ -357,34 +390,149 @@ final class DeclarativeAstToModel {
      * Maps a typed {@link ModelASTStep} into a {@link GenericStep}. Per Rule 6,
      * everything goes through the generic path; step shape is derived from the
      * {@link ModelASTArgumentList} subtype, never from the step name.
+     *
+     * <p>Phase 2A additions:
+     * <ul>
+     *   <li>{@link ModelASTTreeStep}: block-wrapper steps (timeout, dir, retry,
+     *       withEnv). Recursively maps children into {@link GenericStep#setBody}.</li>
+     *   <li>{@link ModelASTScriptBlock}: {@code script { ... }} blocks. Extracts
+     *       the raw Groovy body text into {@link GenericStep#setRawBody}.</li>
+     *   <li>Type coercion via {@link DescribableModel}: converts sole-positional
+     *       arg strings to int/boolean when the step's descriptor declares a
+     *       non-String primary parameter type.</li>
+     * </ul>
      */
     private static GenericStep mapStep(ModelASTStep ast) {
-        GenericStep step = new GenericStep();
-        step.setStepName(ast.getName());
-        ModelASTArgumentList args = ast.getArgs();
-        if (args == null) {
-            // Bare invocation, e.g. `cleanWs()`. Rendered as `name: {}` shorthand.
-            step.setRawValue(new LinkedHashMap<String, Object>());
+        // --- ScriptBlock: raw Groovy body (script { ... }) ---
+        if (ast instanceof ModelASTScriptBlock scriptBlock) {
+            GenericStep step = new GenericStep();
+            step.setStepName("script");
+            step.setRawBody(scriptBlock.codeBlockAsString());
             return step;
         }
-        if (args instanceof ModelASTSingleArgument single) {
-            // Sole positional arg: emit YAML scalar shorthand `name: value`.
-            step.setRawValue(unwrapValue(single.getValue()));
+
+        // --- TreeStep: block-wrapper steps (timeout, dir, retry, withEnv) ---
+        if (ast instanceof ModelASTTreeStep tree) {
+            GenericStep step = new GenericStep();
+            step.setStepName(tree.getName());
+            // Map the wrapper's own args (e.g. timeout(time: 5, unit: 'MINUTES'))
+            mapStepArgs(step, tree.getArgs());
+            // Recurse children into body
+            List<Step> body = mapSteps(tree.getChildren());
+            if (!body.isEmpty()) {
+                step.setBody(body);
+            }
             return step;
+        }
+
+        // --- Regular steps ---
+        GenericStep step = new GenericStep();
+        step.setStepName(ast.getName());
+        mapStepArgs(step, ast.getArgs());
+        coerceSoleArg(step);
+        return step;
+    }
+
+    /**
+     * Populates {@link GenericStep#setRawValue} from the given argument list.
+     *
+     * <p>Generic sole-required-param collapse: when the AST carries a
+     * {@link ModelASTNamedArgumentList} with exactly ONE entry whose key matches
+     * the step's sole required parameter (per {@link DescribableModel}), we
+     * store it as a scalar value. This makes the model identical to the
+     * positional-arg form ({@code sh 'cmd'} vs {@code sh(script: 'cmd')}),
+     * and the emitter renders the clean {@code sh: cmd} shorthand without any
+     * step-specific branches.
+     */
+    private static void mapStepArgs(GenericStep step, ModelASTArgumentList args) {
+        if (args == null) {
+            step.setRawValue(new LinkedHashMap<String, Object>());
+            return;
+        }
+        if (args instanceof ModelASTSingleArgument single) {
+            step.setRawValue(unwrapValue(single.getValue()));
+            return;
         }
         if (args instanceof ModelASTNamedArgumentList named) {
             Map<String, Object> map = new LinkedHashMap<>();
-            for (Map.Entry<ModelASTKey, ModelASTValue> e : named.getArguments().entrySet()) {
+            for (var e : named.getArguments().entrySet()) {
                 map.put(e.getKey().getKey(), unwrapValue(e.getValue()));
             }
+            // Generic collapse: single-entry named map where the key IS the
+            // sole required parameter → store as scalar (same as positional arg).
+            if (map.size() == 1) {
+                String soleKey = map.keySet().iterator().next();
+                String requiredParam = soleRequiredParamName(step.getStepName());
+                if (soleKey.equals(requiredParam)) {
+                    step.setRawValue(map.values().iterator().next());
+                    return;
+                }
+            }
             step.setRawValue(map);
-            return step;
+            return;
         }
-        // Positional argument lists and any future ModelASTArgumentList subtypes
-        // fall through to a list-shaped raw value. `visitGeneric` doesn't render
-        // this cleanly today; flagged under GAP-CONVERTER-FORWARD-PARTIAL.
         step.setRawValue(args.toString());
-        return step;
+    }
+
+    /**
+     * Returns the name of the sole required parameter for a step, or {@code null}
+     * if the step has zero or multiple required parameters. Uses
+     * {@link DescribableModel} for reflective discovery - works for ANY
+     * installed step without per-step special casing.
+     */
+    private static String soleRequiredParamName(String stepName) {
+        try {
+            StepDescriptor desc = StepDescriptor.byFunctionName(stepName);
+            if (desc == null) return null;
+            DescribableModel<?> model = DescribableModel.of(desc.clazz);
+            DescribableParameter sole = null;
+            for (DescribableParameter p : model.getParameters()) {
+                if (p.isRequired()) {
+                    if (sole != null) return null; // multiple required → no collapse
+                    sole = p;
+                }
+            }
+            return sole != null ? sole.getName() : null;
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Could not resolve param for step: " + stepName, e);
+            return null;
+        }
+    }
+
+    /**
+     * When a step has a sole positional string arg that the descriptor declares
+     * as int or boolean, coerce the value so the emitted YAML uses a native
+     * scalar rather than a quoted string. Uses {@link DescribableModel} for
+     * reflective type discovery. Silently no-ops when the descriptor is
+     * unavailable (e.g. step not installed).
+     */
+    private static void coerceSoleArg(GenericStep step) {
+        Object raw = step.getRawValue();
+        if (!(raw instanceof String s) || s.startsWith("${{")) return;
+        try {
+            StepDescriptor desc = StepDescriptor.byFunctionName(step.getStepName());
+            if (desc == null) return;
+            DescribableModel<?> model = DescribableModel.of(desc.clazz);
+            // Find the sole required parameter (the positional arg target)
+            DescribableParameter soleRequired = null;
+            for (DescribableParameter p : model.getParameters()) {
+                if (p.isRequired()) {
+                    if (soleRequired != null) return; // multiple required → no coercion
+                    soleRequired = p;
+                }
+            }
+            if (soleRequired == null) return;
+            Class<?> type = soleRequired.getErasedType();
+            if (type == int.class || type == Integer.class || type == long.class || type == Long.class) {
+                try { step.setRawValue(Long.parseLong(s)); } catch (NumberFormatException ignored) {}
+            } else if (type == boolean.class || type == Boolean.class) {
+                if ("true".equalsIgnoreCase(s) || "false".equalsIgnoreCase(s)) {
+                    step.setRawValue(Boolean.parseBoolean(s));
+                }
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Type coercion skipped for step: " + step.getStepName(), e);
+        }
     }
 
     /**

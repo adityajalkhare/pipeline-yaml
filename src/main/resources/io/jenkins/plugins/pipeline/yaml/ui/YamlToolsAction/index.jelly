@@ -6,12 +6,15 @@
     </l:header>
     <l:side-panel>
       <l:tasks>
-        <l:task icon="symbol-arrow-redo-outline plugin-ionicons-api"
+        <l:task icon="symbol-code-outline plugin-ionicons-api"
                 href="${rootURL}/pipeline-yaml/"
-                title="YAML Tools" />
-        <l:task icon="symbol-document-text-outline plugin-ionicons-api"
+                title="Converters" />
+        <l:task icon="symbol-reader-outline plugin-ionicons-api"
                 href="${rootURL}/pipeline-yaml/schema"
-                title="Download Schema" />
+                title="Schema" />
+        <l:task icon="symbol-reader-outline plugin-ionicons-api"
+                href="${rootURL}/pipeline-yaml/steps"
+                title="Steps" />
       </l:tasks>
     </l:side-panel>
     <l:main-panel>
@@ -93,6 +96,10 @@
 }</textarea>
             </div>
             <div class="yaml-preview-buttons">
+              <label class="yaml-engine-toggle">
+                <input type="checkbox" id="chk-ast-engine" />
+                Use ModelAST engine (Phase 2A)
+              </label>
               <button type="button" id="btn-convert" class="jenkins-button jenkins-button--primary">Convert to YAML</button>
             </div>
           </div>
